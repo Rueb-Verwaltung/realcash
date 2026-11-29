@@ -310,3 +310,10 @@ a.karte.soll { background: linear-gradient(135deg, var(--accent-soft), var(--sur
 .soll-weitere b { color: var(--text); font-weight: 600; margin-left: 4px; }
 .soll-basis { font-size: 11px; color: var(--text-2); margin-top: 10px; }
 .liq-raster.zwei { grid-template-columns: repeat(2, 1fr); }
+
+/* ---------- Kalender-Ansicht: gesamt / ohne / nur Jahresausgaben ---------- */
+.segment.ansicht { margin: -4px 0 12px; }
+.segment.ansicht button { font-size: 12.5px; padding: 7px 4px; }
+.aufteilung { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); margin-top: 8px; }
+.aufteilung b { color: var(--text); }
+.aufteilung b.neg { color: var(--neg); }

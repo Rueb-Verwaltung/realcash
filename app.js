@@ -1,0 +1,927 @@
+/* Real Cash – Haushaltsplanung als Web-App.
+   Datenhaltung: eine JSON-Datei im eigenen OneDrive (Microsoft Graph).
+   Ohne clientId in config.js läuft die App im Demo-Modus (Beispieldaten, nur lokal). */
+"use strict";
+
+const CFG = window.REALCASH_CONFIG || {};
+const DEMO = !CFG.clientId;
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem("rc." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("rc." + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem("rc." + k); } catch {} },
+};
+
+/* ---------- Hilfsfunktionen ---------- */
+const EUR = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+const EUR0 = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const PROZ = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 1 });
+const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const MON_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+const eur = (n) => EUR.format(Math.abs(n) < 0.005 ? 0 : n).replace("-", "−");
+const eur0 = (n) => EUR0.format(Math.abs(n) < 0.5 ? 0 : n).replace("-", "−");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Math.random().toString(36).slice(2, 12);
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+function zahl(s) {
+  if (typeof s === "number") return s;
+  s = String(s || "").trim().replace(/\s|€/g, "");
+  if (!s) return 0;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+const tageImMonat = (j, m) => new Date(j, m, 0).getDate(); // m = 1..12
+const heute = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const datumText = (d) => d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }).replace(/\.$/, "");
+
+/* ---------- Zustand ---------- */
+const S = {
+  daten: null,
+  etag: null,
+  filter: LS.get("filter", { text: "", richtung: "alle", merkmal: "" }),
+  kalJahr: new Date().getFullYear(),
+  kalKonto: null,
+};
+
+/* ---------- Berechnungen (entsprechen der Excel-Logik) ---------- */
+function intervall(p) { return p.rhythmus === "jährlich" ? Math.max(1, p.intervall || 1) : 1; }
+// Durchschnittlicher Monatsbetrag eines Postens (wie Spalte "Monatsbetrag")
+function monatswert(p, d = S.daten) {
+  if (p.richtung === "Übertrag") return uebertragBetrag(p, d);
+  return p.rhythmus === "jährlich" ? p.betrag / 12 / intervall(p) : p.betrag;
+}
+const jahreswert = (p, d) => monatswert(p, d) * 12;
+// Übertrag mit "automatisch": Summe aller Abgänge des Zielkontos (wie C24-Formel in Excel)
+function uebertragBetrag(p, d = S.daten) {
+  if (!p.betragAuto) return p.betrag || 0;
+  return d.posten.filter((q) => q.richtung === "Abgang" && q.konto === p.zielkonto).reduce((s, q) => s + monatswert(q, d), 0);
+}
+// Betrag pro Zahlung (für Kalender)
+function zahlbetrag(p, d = S.daten) { return p.richtung === "Übertrag" ? uebertragBetrag(p, d) : p.betrag; }
+
+function uebersicht(d = S.daten) {
+  const sum = (f) => d.posten.filter(f).reduce((s, p) => s + monatswert(p, d), 0);
+  const ab = (p) => p.richtung === "Abgang";
+  const zug = sum((p) => p.richtung === "Zugang");
+  const fix = sum((p) => ab(p) && p.fixVariabel === "fix");
+  const vari = sum((p) => ab(p) && p.fixVariabel === "variabel");
+  const ohne = sum((p) => ab(p) && p.fixVariabel !== "fix" && p.fixVariabel !== "variabel");
+  const rcVar = zug - fix;
+  const rc = rcVar - vari - ohne;
+  const jahrM = sum((p) => ab(p) && p.rhythmus === "jährlich");
+  const kosten = sum((p) => ab(p) && p.kostenSparen === "Kosten");
+  const sparen = sum((p) => ab(p) && p.kostenSparen === "Sparen");
+  const ks = (k, fv) => sum((p) => ab(p) && p.kostenSparen === k && p.fixVariabel === fv);
+  return {
+    zug, fix, vari, ohne, rcVar, rc, jahrM, kosten, sparen,
+    kostenFix: ks("Kosten", "fix"), kostenVar: ks("Kosten", "variabel"),
+    sparenFix: ks("Sparen", "fix"), sparenVar: ks("Sparen", "variabel"),
+  };
+}
+
+// Alle Zahlungen eines Jahres als Liste {datum, p, konto, betrag(±)}
+function buchungen(jahr, d = S.daten) {
+  const out = [];
+  const add = (datum, p, konto, betrag) => { if (betrag) out.push({ datum, p, konto, betrag }); };
+  for (const p of d.posten) {
+    const wert = zahlbetrag(p, d);
+    const termine = [];
+    if (p.rhythmus === "jährlich") {
+      const iv = intervall(p);
+      if (iv > 1 && p.bezugsjahr && ((jahr - p.bezugsjahr) % iv + iv) % iv !== 0) continue;
+      const m = p.monat || 1;
+      termine.push(new Date(jahr, m - 1, Math.min(p.tag || 1, tageImMonat(jahr, m))));
+    } else {
+      for (let m = 1; m <= 12; m++) termine.push(new Date(jahr, m - 1, Math.min(p.tag || 1, tageImMonat(jahr, m))));
+    }
+    for (const t of termine) {
+      if (p.richtung === "Zugang") add(t, p, p.konto, wert);
+      else if (p.richtung === "Abgang") add(t, p, p.konto, -wert);
+      else if (p.richtung === "Übertrag") { add(t, p, p.konto, -wert); add(t, p, p.zielkonto, wert); }
+    }
+  }
+  return out.sort((a, b) => a.datum - b.datum);
+}
+
+// Kontenkalender: Tagessalden eines Kontos + benötigter Sockelbetrag
+function kalender(konto, jahr, d = S.daten) {
+  const b = buchungen(jahr, d).filter((x) => x.konto === konto);
+  const tage = [];
+  let saldo = 0, min = 0, minTag = null, i = 0;
+  for (let t = new Date(jahr, 0, 1); t.getFullYear() === jahr; t.setDate(t.getDate() + 1)) {
+    const tag = { datum: new Date(t), rein: 0, raus: 0, posten: [] };
+    while (i < b.length && b[i].datum.getTime() === t.getTime()) {
+      const x = b[i++];
+      if (x.betrag > 0) tag.rein += x.betrag; else tag.raus -= x.betrag;
+      tag.posten.push(x);
+    }
+    saldo += tag.rein - tag.raus;
+    tag.saldoRoh = saldo;
+    if (saldo < min - 1e-9) { min = saldo; minTag = tag.datum; }
+    tage.push(tag);
+  }
+  const sockel = Math.max(0, -min);
+  const manuell = d.einstellungen.anfangsbestand?.[konto];
+  const start = typeof manuell === "number" ? manuell : sockel;
+  let tief = Infinity, tiefTag = null;
+  for (const t of tage) { t.saldo = t.saldoRoh + start; if (t.saldo < tief - 1e-9) { tief = t.saldo; tiefTag = t.datum; } }
+  return { tage, sockel, minTag, start, manuell: typeof manuell === "number", tief, tiefTag, ende: saldo };
+}
+
+/* ---------- Demo-Daten (fiktiv) ---------- */
+function demoDaten() {
+  const P = (richtung, bezeichnung, betrag, extra = {}) => ({
+    id: uid(), richtung, bezeichnung, betrag, art: "Lastschrift", rhythmus: "monatlich", tag: 1,
+    fixVariabel: richtung === "Zugang" ? "-" : "fix", kostenSparen: richtung === "Zugang" ? "-" : "Kosten",
+    konto: "Girokonto", verursacher: "Gemeinschaft", notiz: "", ...extra,
+  });
+  const J = (bez, betrag, monat, tag, extra = {}) => P("Abgang", bez, betrag, { rhythmus: "jährlich", monat, tag, intervall: 1, art: "manuell", ...extra });
+  return {
+    schema: 1,
+    einstellungen: { ruecklagenZiel: 3000, kalenderKonto: "Girokonto", anfangsbestand: {} },
+    listen: { konten: ["Girokonto", "Haushaltskonto"], verursacher: ["Gemeinschaft", "Person A", "Person B"], arten: ["Lastschrift", "Dauerauftrag", "Überweisung", "manuell"] },
+    posten: [
+      P("Zugang", "Gehalt Person A", 3900, { tag: 28, art: "Überweisung", verursacher: "Person A" }),
+      P("Zugang", "Gehalt Person B", 1400, { tag: 28, art: "Überweisung", verursacher: "Person B" }),
+      P("Zugang", "Kindergeld", 259, { tag: 4, art: "Überweisung" }),
+      P("Abgang", "Miete", 1250, { tag: 1, art: "Dauerauftrag" }),
+      P("Abgang", "Strom", 85, { tag: 15 }),
+      P("Abgang", "Internet", 40, { tag: 28 }),
+      P("Abgang", "Mobilfunk", 25, { tag: 21 }),
+      P("Abgang", "Kita", 210, { tag: 5 }),
+      P("Abgang", "Lebensmittel", 900, { konto: "Haushaltskonto", art: "manuell" }),
+      P("Abgang", "Tanken", 180, { konto: "Haushaltskonto", art: "manuell" }),
+      P("Abgang", "Freizeit", 150, { konto: "Haushaltskonto", art: "manuell", fixVariabel: "variabel" }),
+      P("Übertrag", "Haushaltskonto", 0, { zielkonto: "Haushaltskonto", betragAuto: true, art: "Dauerauftrag", fixVariabel: "-", kostenSparen: "-" }),
+      P("Abgang", "Streaming", 18, { tag: 25, fixVariabel: "variabel" }),
+      P("Abgang", "ETF-Sparplan", 300, { tag: 2, art: "Dauerauftrag", kostenSparen: "Sparen", fixVariabel: "variabel" }),
+      P("Abgang", "Bausparvertrag", 150, { tag: 28, kostenSparen: "Sparen" }),
+      P("Abgang", "Rücklagen", 150, { tag: 1, art: "Dauerauftrag", kostenSparen: "Sparen", fixVariabel: "variabel" }),
+      J("Kfz-Versicherung", 480, 1, 2, { art: "Lastschrift" }),
+      J("Kfz-Steuer", 160, 10, 15, { art: "Lastschrift" }),
+      J("Haftpflicht + Hausrat", 190, 3, 1, { art: "Lastschrift" }),
+      J("Urlaub", 2500, 5, 1, { fixVariabel: "variabel" }),
+      J("Geburtstage & Geschenke", 600, 4, 1, { fixVariabel: "variabel" }),
+      J("Weihnachten", 500, 12, 1, { fixVariabel: "variabel" }),
+      J("TÜV", 150, 3, 15, { intervall: 2, bezugsjahr: 2026, notiz: "alle zwei Jahre" }),
+      J("Reifen", 600, 11, 15, { intervall: 3, bezugsjahr: 2027 }),
+      J("Rundfunkbeitrag", 55.08, 2, 15, { art: "Lastschrift" }),
+      J("Rundfunkbeitrag", 55.08, 5, 15, { art: "Lastschrift" }),
+      J("Rundfunkbeitrag", 55.08, 8, 15, { art: "Lastschrift" }),
+      J("Rundfunkbeitrag", 55.08, 11, 15, { art: "Lastschrift" }),
+    ],
+  };
+}
+
+function normalisieren(d) {
+  d.schema ||= 1;
+  d.einstellungen ||= {};
+  d.einstellungen.anfangsbestand ||= {};
+  d.einstellungen.ruecklagenZiel ??= 0;
+  d.listen ||= {};
+  d.listen.konten ||= [];
+  d.listen.verursacher ||= [];
+  d.listen.arten ||= ["Lastschrift", "Dauerauftrag", "Überweisung", "manuell"];
+  d.posten ||= [];
+  for (const p of d.posten) {
+    p.id ||= uid();
+    p.betrag = Number(p.betrag) || 0;
+    if (p.rhythmus !== "jährlich") p.rhythmus = "monatlich";
+    for (const k of [p.konto, p.zielkonto]) if (k && !d.listen.konten.includes(k)) d.listen.konten.push(k);
+    if (p.verursacher && !d.listen.verursacher.includes(p.verursacher)) d.listen.verursacher.push(p.verursacher);
+  }
+  return d;
+}
+
+/* ---------- Anmeldung bei Microsoft (OAuth 2.0 mit PKCE, ohne Zusatzbibliothek) ---------- */
+const AUTH = {
+  scope: "openid profile offline_access Files.ReadWrite",
+  basis() { return `https://login.microsoftonline.com/${CFG.tenantId || "organizations"}/oauth2/v2.0`; },
+  redirect() { return location.origin + location.pathname; },
+  b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
+  async anmelden() {
+    const verifier = this.b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge = this.b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const state = uid() + uid();
+    LS.set("pkce", { verifier, state, hash: location.hash });
+    const q = new URLSearchParams({
+      client_id: CFG.clientId, response_type: "code", redirect_uri: this.redirect(), response_mode: "query",
+      scope: this.scope, state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account",
+    });
+    location.assign(`${this.basis()}/authorize?${q}`);
+  },
+  async tokenAnfragen(params) {
+    const res = await fetch(`${this.basis()}/token`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: CFG.clientId, scope: this.scope, ...params }),
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error_description || j.error || "Anmeldung fehlgeschlagen");
+    const t = { access: j.access_token, refresh: j.refresh_token, ablauf: Date.now() + (j.expires_in - 60) * 1000 };
+    LS.set("token", t);
+    return t;
+  },
+  // Rückkehr von der Microsoft-Anmeldeseite verarbeiten
+  async rueckkehr() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has("code") && !q.has("error")) return false;
+    const pk = LS.get("pkce", null);
+    LS.del("pkce");
+    history.replaceState(null, "", this.redirect() + (pk?.hash || "#uebersicht"));
+    if (q.has("error")) throw new Error(q.get("error_description") || q.get("error"));
+    if (!pk || pk.state !== q.get("state")) throw new Error("Anmeldung ungültig – bitte erneut versuchen.");
+    await this.tokenAnfragen({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: this.redirect(), code_verifier: pk.verifier });
+    return true;
+  },
+  async token() {
+    const t = LS.get("token", null);
+    if (!t) return null;
+    if (t.access && Date.now() < t.ablauf) return t.access;
+    if (!t.refresh) return null;
+    try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
+    catch { LS.del("token"); return null; }
+  },
+  abmelden() { LS.del("token"); LS.del("cache"); location.hash = "#uebersicht"; location.reload(); },
+};
+
+/* ---------- Speicher: OneDrive (Graph) oder Demo (lokal) ---------- */
+const dateipfad = () => LS.get("dateipfad", CFG.dateipfad || "Real Cash App/realcash-daten.json");
+const graphPfad = () => "https://graph.microsoft.com/v1.0/me/drive/root:/" + dateipfad().split("/").map(encodeURIComponent).join("/");
+
+class NichtAngemeldet extends Error {}
+class KeineDatei extends Error {}
+class Konflikt extends Error {}
+
+const SPEICHER = {
+  async laden() {
+    if (DEMO) { S.daten = normalisieren(LS.get("demo", null) || demoDaten()); return; }
+    const tok = await AUTH.token();
+    if (!tok) throw new NichtAngemeldet();
+    const meta = await fetch(graphPfad() + "?select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl", { headers: { Authorization: "Bearer " + tok } });
+    if (meta.status === 401) { LS.del("token"); throw new NichtAngemeldet(); }
+    if (meta.status === 404) throw new KeineDatei();
+    if (!meta.ok) throw new Error("OneDrive nicht erreichbar (" + meta.status + ")");
+    const m = await meta.json();
+    const res = await fetch(m["@microsoft.graph.downloadUrl"], { cache: "no-store" });
+    if (!res.ok) throw new Error("Datei konnte nicht geladen werden (" + res.status + ")");
+    S.daten = normalisieren(await res.json());
+    S.etag = m.eTag;
+    LS.set("cache", { daten: S.daten, zeit: Date.now() });
+  },
+  async schreiben(neu, nurWennUnveraendert = true) {
+    if (DEMO) { LS.set("demo", neu); S.daten = neu; return; }
+    const tok = await AUTH.token();
+    if (!tok) throw new NichtAngemeldet();
+    const h = { Authorization: "Bearer " + tok, "Content-Type": "application/json" };
+    if (nurWennUnveraendert && S.etag) h["If-Match"] = S.etag;
+    const res = await fetch(graphPfad() + ":/content", { method: "PUT", headers: h, body: JSON.stringify(neu, null, 1) });
+    if (res.status === 412) throw new Konflikt();
+    if (res.status === 401) { LS.del("token"); throw new NichtAngemeldet(); }
+    if (!res.ok) throw new Error("Speichern fehlgeschlagen (" + res.status + ")");
+    const m = await res.json();
+    S.etag = m.eTag; S.daten = neu;
+    LS.set("cache", { daten: neu, zeit: Date.now() });
+  },
+};
+
+// Änderung anwenden und speichern. Hat das andere Handy inzwischen gespeichert,
+// wird der neue Stand geladen und die Änderung darauf erneut angewendet.
+async function aendern(mutator, meldung = "Gespeichert") {
+  status("Speichern …");
+  for (let versuch = 0; versuch < 3; versuch++) {
+    const kopie = structuredClone(S.daten);
+    mutator(kopie);
+    try {
+      await SPEICHER.schreiben(normalisieren(kopie));
+      status(meldung + (DEMO ? " (Demo)" : ""));
+      render();
+      return true;
+    } catch (e) {
+      if (e instanceof Konflikt) { await SPEICHER.laden(); continue; }
+      fehler(e);
+      return false;
+    }
+  }
+  fehler(new Error("Speichern nicht möglich – bitte neu laden."));
+  return false;
+}
+
+function status(t, istFehler = false) {
+  const el = $("#status");
+  el.textContent = t; el.classList.toggle("fehler", istFehler);
+  clearTimeout(status.t);
+  if (!istFehler) status.t = setTimeout(() => { el.textContent = DEMO ? "Demo-Modus · Beispieldaten" : ""; }, 2500);
+}
+function fehler(e) {
+  console.error(e);
+  if (e instanceof NichtAngemeldet) { zeigeLogin(); return; }
+  status(e.message || String(e), true);
+}
+
+/* ---------- Ansichten ---------- */
+const VIEWS = { uebersicht: viewUebersicht, posten: viewPosten, kalender: viewKalender, auswertung: viewAuswertung };
+function aktuellerTab() { const t = location.hash.slice(1); return VIEWS[t] ? t : "uebersicht"; }
+function render() {
+  if (!S.daten) return;
+  const tab = aktuellerTab();
+  $$(".tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  $("#btn-neu").hidden = false;
+  const main = $("#inhalt");
+  main.innerHTML = VIEWS[tab]();
+  binde(main, tab);
+}
+
+function viewUebersicht() {
+  const u = uebersicht();
+  const z = S.daten.einstellungen.ruecklagenZiel || 0;
+  const konto = S.daten.einstellungen.kalenderKonto || S.daten.listen.konten[0];
+  const k = kalender(konto, new Date().getFullYear());
+  const rcKlasse = u.rc < 0 ? "neg" : "";
+  // nächste Zahlungen (30 Tage)
+  const h = heute(), bis = new Date(h); bis.setDate(bis.getDate() + 30);
+  const next = [...buchungen(h.getFullYear()), ...buchungen(h.getFullYear() + 1)]
+    .filter((b) => b.datum >= h && b.datum <= bis && b.p.richtung !== "Übertrag" && Math.abs(b.betrag) >= 0.01)
+    .slice(0, 12);
+  return `
+  ${DEMO ? `<div class="hinweis-box">Demo-Modus mit Beispieldaten. Nach der Einrichtung der Microsoft-Anmeldung erscheinen hier eure echten Daten aus OneDrive.</div>` : ""}
+  <section class="karte">
+    <div class="hero-label">Real Cash – freie Liquidität pro Monat</div>
+    <div class="hero-wert num ${rcKlasse}">${eur(u.rc)}</div>
+    <div class="hero-sub num">${eur(u.rc * 12)} im Jahr</div>
+  </section>
+  <section class="karte">
+    <h2>Rechnung</h2>
+    <table class="rechnung num">
+      <thead><tr><th></th><th>Monat</th><th>Jahr</th></tr></thead>
+      <tbody>
+        <tr><td>Zugänge</td><td>${eur(u.zug)}</td><td>${eur0(u.zug * 12)}</td></tr>
+        <tr><td>− Abgänge fix</td><td>${eur(-u.fix)}</td><td>${eur0(-u.fix * 12)}</td></tr>
+        <tr class="summe"><td>= Real Cash variabel</td><td>${eur(u.rcVar)}</td><td>${eur0(u.rcVar * 12)}</td></tr>
+        <tr><td>− Abgänge variabel</td><td>${eur(-u.vari)}</td><td>${eur0(-u.vari * 12)}</td></tr>
+        ${u.ohne ? `<tr><td>− Abgänge ohne Zuordnung</td><td>${eur(-u.ohne)}</td><td>${eur0(-u.ohne * 12)}</td></tr>` : ""}
+        <tr class="summe"><td>= Real Cash</td><td class="${rcKlasse}">${eur(u.rc)}</td><td class="${rcKlasse}">${eur0(u.rc * 12)}</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <div class="raster">
+    <section class="karte">
+      <h2>Jahresausgaben</h2>
+      <div class="kpi-wert num">${eur0(u.jahrM * 12)}</div>
+      <div class="kpi-sub num">${eur(u.jahrM)} pro Monat zurücklegen</div>
+    </section>
+    <section class="karte">
+      <h2>Sparquote</h2>
+      <div class="kpi-wert num">${u.zug ? PROZ.format(u.sparen / u.zug) : "–"}</div>
+      <div class="kpi-sub num">${eur(u.sparen)} pro Monat</div>
+    </section>
+    <section class="karte">
+      <h2>Startbestand ${esc(kurzKonto(konto))}</h2>
+      <div class="kpi-wert num">${eur0(k.sockel)}</div>
+      <div class="kpi-sub">nötig am 01.01.${k.minTag ? `, sonst Minus am ${datumText(k.minTag)}` : ""}</div>
+    </section>
+    <section class="karte">
+      <h2>Rücklagen-Ziel</h2>
+      <div class="kpi-wert num">${eur0(z)}</div>
+      <div class="kpi-sub">${z && k.sockel ? (z >= k.sockel ? "deckt den Startbestand" : `${eur0(k.sockel - z)} unter dem Startbestand`) : "in den Einstellungen"}</div>
+    </section>
+  </div>
+  <section class="karte" style="margin-top:12px">
+    <h2>Nächste 30 Tage</h2>
+    ${next.length ? `<ul class="liste">${next.map((b) => `
+      <li><button class="zeile" data-edit="${b.p.id}">
+        <div class="datum-badge"><b>${b.datum.getDate()}.</b>${MON_KURZ[b.datum.getMonth()]}</div>
+        <div class="zeile-haupt"><div class="zeile-titel">${esc(b.p.bezeichnung)}</div><div class="zeile-sub">${esc(b.konto)}</div></div>
+        <div class="zeile-betrag"><div class="b1 num ${b.betrag > 0 ? "pos" : ""}">${b.betrag > 0 ? "+" : "−"}${eur(Math.abs(b.betrag))}</div></div>
+      </button></li>`).join("")}</ul>` : `<p class="leer">Keine Zahlungen in den nächsten 30 Tagen.</p>`}
+  </section>`;
+}
+
+function kurzKonto(k) { return String(k || "").replace(/\s*(Gemeinschaftskonto|Monatsausgaben)$/i, ""); }
+
+function postenPasst(p, f) {
+  if (f.richtung !== "alle" && p.richtung !== f.richtung) return false;
+  if (f.merkmal) {
+    const [feld, wert] = f.merkmal.split(":");
+    if (feld === "ks" && p.kostenSparen !== wert) return false;
+    if (feld === "fv" && p.fixVariabel !== wert) return false;
+    if (feld === "rh" && p.rhythmus !== wert) return false;
+    if (feld === "konto" && p.konto !== wert) return false;
+    if (feld === "ver" && p.verursacher !== wert) return false;
+  }
+  if (f.text) {
+    const t = f.text.toLowerCase();
+    if (![p.bezeichnung, p.notiz, p.konto, p.art, p.verursacher].some((x) => String(x || "").toLowerCase().includes(t))) return false;
+  }
+  return true;
+}
+const sortKey = (p) => (p.rhythmus === "jährlich" ? 100 + (p.monat || 1) * 32 + (p.tag || 1) : p.tag || 1);
+
+function postenZeile(p) {
+  const mw = monatswert(p);
+  const vorz = p.richtung === "Zugang" ? "+" : p.richtung === "Übertrag" ? "⇄ " : "−";
+  const datum = p.rhythmus === "jährlich"
+    ? `<div class="datum-badge"><b>${p.tag}.</b>${MON_KURZ[(p.monat || 1) - 1]}</div>`
+    : `<div class="datum-badge"><b>${p.tag}.</b>mtl.</div>`;
+  const chips = [];
+  if (p.kostenSparen === "Kosten") chips.push(`<span class="chip kosten">Kosten</span>`);
+  if (p.kostenSparen === "Sparen") chips.push(`<span class="chip sparen">Sparen</span>`);
+  if (p.fixVariabel === "fix" || p.fixVariabel === "variabel") chips.push(`<span class="chip">${p.fixVariabel}</span>`);
+  if (intervall(p) > 1) chips.push(`<span class="chip">alle ${intervall(p)} J.</span>`);
+  if (!p.betrag && p.richtung !== "Übertrag") chips.push(`<span class="chip null">0 €</span>`);
+  const haupt = p.rhythmus === "jährlich" ? eur(p.betrag) : eur(mw);
+  const neben = p.rhythmus === "jährlich" ? `${eur(mw)} / Monat` : `${eur0(mw * 12)} / Jahr`;
+  return `<li><button class="zeile" data-edit="${p.id}">
+    ${datum}
+    <div class="zeile-haupt">
+      <div class="zeile-titel">${esc(p.bezeichnung)}</div>
+      <div class="zeile-sub">${chips.join("")}<span>${esc(kurzKonto(p.richtung === "Übertrag" ? p.konto + " → " + kurzKonto(p.zielkonto) : p.konto))}</span></div>
+    </div>
+    <div class="zeile-betrag"><div class="b1 num ${p.richtung === "Zugang" ? "pos" : ""}">${vorz}${haupt}</div><div class="b2 num">${neben}</div></div>
+  </button></li>`;
+}
+
+function viewPosten() {
+  const f = S.filter, d = S.daten;
+  const liste = d.posten.filter((p) => postenPasst(p, f)).sort((a, b) => sortKey(a) - sortKey(b));
+  const mon = liste.filter((p) => p.rhythmus !== "jährlich"), jahr = liste.filter((p) => p.rhythmus === "jährlich");
+  const summe = liste.filter((p) => p.richtung !== "Übertrag").reduce((s, p) => s + (p.richtung === "Zugang" ? 1 : -1) * monatswert(p), 0);
+  const opt = (v, t) => `<option value="${esc(v)}" ${f.merkmal === v ? "selected" : ""}>${esc(t)}</option>`;
+  const seg = (v, t) => `<button data-richtung="${v}" aria-pressed="${f.richtung === v}">${t}</button>`;
+  return `
+  <div class="filter">
+    <input class="suche" type="search" placeholder="Suchen …" value="${esc(f.text)}" id="suche" aria-label="Posten suchen">
+    <div class="segment" role="group" aria-label="Art">${seg("alle", "Alle")}${seg("Abgang", "Abgänge")}${seg("Zugang", "Zugänge")}${seg("Übertrag", "Überträge")}</div>
+    <select class="klein" id="merkmal" aria-label="Filter">
+      ${opt("", "Alle Merkmale")}${opt("ks:Kosten", "Kosten")}${opt("ks:Sparen", "Sparen")}${opt("fv:fix", "fix")}${opt("fv:variabel", "variabel")}
+      ${opt("rh:monatlich", "monatlich")}${opt("rh:jährlich", "jährlich")}
+      ${d.listen.konten.map((k) => opt("konto:" + k, "Konto: " + k)).join("")}
+      ${d.listen.verursacher.map((k) => opt("ver:" + k, "Verursacher: " + k)).join("")}
+    </select>
+  </div>
+  <div class="summenzeile num"><span>${liste.length} Posten</span><span>${summe >= 0 ? "+" : "−"}${eur(Math.abs(summe))} / Monat · ${eur0(Math.abs(summe) * 12)} / Jahr</span></div>
+  ${mon.length ? `<section class="karte"><h2>Monatlich</h2><ul class="liste">${mon.map(postenZeile).join("")}</ul></section>` : ""}
+  ${jahr.length ? `<section class="karte"><h2>Jährlich</h2><ul class="liste">${jahr.map(postenZeile).join("")}</ul></section>` : ""}
+  ${!liste.length ? `<p class="leer">Keine Posten gefunden.</p>` : ""}`;
+}
+
+function viewKalender() {
+  const d = S.daten;
+  const konto = S.kalKonto || d.einstellungen.kalenderKonto || d.listen.konten[0];
+  S.kalKonto = konto;
+  const j = S.kalJahr;
+  const k = kalender(konto, j);
+  const monate = MONATE.map((name, m) => {
+    const tage = k.tage.filter((t) => t.datum.getMonth() === m);
+    const rein = tage.reduce((s, t) => s + t.rein, 0), raus = tage.reduce((s, t) => s + t.raus, 0);
+    const tief = Math.min(...tage.map((t) => t.saldo));
+    const mitB = tage.filter((t) => t.posten.length);
+    return `<details class="monat">
+      <summary><span class="monat-name">${name}</span><span class="num ${tief < 0 ? "neg" : ""}">Ende ${eur0(tage[tage.length - 1].saldo)}</span>
+        <span class="monat-zahlen num"><span>+${eur0(rein)}</span><span>−${eur0(raus)}</span><span>Tiefststand ${eur0(tief)}</span></span></summary>
+      ${mitB.map((t) => `<div class="tag-gruppe">
+        <div class="tag-kopf num"><span>${t.datum.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span><span class="${t.saldo < 0 ? "neg" : ""}">Stand ${eur(t.saldo)}</span></div>
+        ${t.posten.map((x) => `<div class="buchung"><span>${esc(x.p.bezeichnung)}</span><span class="num ${x.betrag > 0 ? "pos" : ""}">${x.betrag > 0 ? "+" : "−"}${eur(Math.abs(x.betrag))}</span></div>`).join("")}
+      </div>`).join("")}
+    </details>`;
+  }).join("");
+  const jahre = [j - 1, j, j + 1, j + 2].map((y) => `<option ${y === j ? "selected" : ""}>${y}</option>`).join("");
+  return `
+  <div class="filter">
+    <select class="klein" id="kal-konto" aria-label="Konto">${d.listen.konten.map((x) => `<option ${x === konto ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+    <select class="klein" id="kal-jahr" aria-label="Jahr">${jahre}</select>
+  </div>
+  <section class="karte">
+    <div class="hero-label">${k.manuell ? "Eingetragener Anfangsbestand" : "Nötiger Startbestand"} am 01.01.${j}</div>
+    <div class="hero-wert num">${eur(k.start)}</div>
+    <div class="hero-sub">${k.manuell
+      ? (k.tief < 0 ? `<span class="neg">Achtung: Kontostand fällt am ${datumText(k.tiefTag)} auf ${eur(k.tief)}.</span> Benötigt wären ${eur(k.sockel)}.` : `Tiefster Stand: ${eur(k.tief)} am ${datumText(k.tiefTag)}.`)
+      : (k.minTag ? `Damit sinkt das Konto nie unter 0 € – tiefster Punkt am ${datumText(k.minTag)}.` : "Das Konto rutscht in diesem Jahr nie ins Minus.")}</div>
+    <div class="hero-sub num" style="margin-top:4px">Saldo Jahresende: ${eur(k.tage[k.tage.length - 1].saldo)} (${k.ende >= 0 ? "+" : "−"}${eur(Math.abs(k.ende))} im Jahr)</div>
+  </section>
+  <section class="karte">
+    <h2>Kontostand ${j}</h2>
+    ${linienDiagramm(k)}
+  </section>
+  <section class="karte"><h2>Monate</h2>${monate}</section>`;
+}
+
+function linienDiagramm(k) {
+  const W = 360, H = 190, L = 44, R = 8, T = 10, B = 22;
+  const werte = k.tage.map((t) => t.saldo);
+  let lo = Math.min(0, ...werte), hi = Math.max(0, ...werte);
+  if (hi - lo < 1) hi = lo + 1;
+  const schritt = schoeneSchritte(lo, hi);
+  lo = Math.floor(lo / schritt) * schritt; hi = Math.ceil(hi / schritt) * schritt;
+  const n = werte.length;
+  const x = (i) => L + (i / (n - 1)) * (W - L - R);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let pfad = "";
+  werte.forEach((v, i) => { pfad += (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); });
+  const ticks = [];
+  for (let v = lo; v <= hi + 1e-6; v += schritt) ticks.push(v);
+  const minI = werte.indexOf(Math.min(...werte));
+  const monatsStarts = k.tage.map((t, i) => (t.datum.getDate() === 1 ? i : -1)).filter((i) => i >= 0);
+  return `<svg class="diagramm" id="linie" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kontostand im Jahresverlauf, tiefster Stand ${eur(werte[minI])} am ${datumText(k.tage[minI].datum)}">
+    ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1" ${Math.abs(v) < 1e-6 ? 'stroke-dasharray="0"' : ""}/>
+      <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${kurzEuro(v)}</text>`).join("")}
+    <line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--text-2)" stroke-width="1"/>
+    ${monatsStarts.filter((_, m) => m % 2 === 0).map((i) => `<text x="${x(i) + 2}" y="${H - 6}">${MON_KURZ[k.tage[i].datum.getMonth()]}</text>`).join("")}
+    <path d="${pfad}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(minI)}" cy="${y(werte[minI])}" r="4.5" fill="var(--series-1)" stroke="var(--surface)" stroke-width="2"/>
+    <text x="${Math.min(x(minI) + 8, W - 90)}" y="${Math.max(y(werte[minI]) - 8, T + 10)}" style="fill:var(--text)">Tief ${kurzEuro(werte[minI])}</text>
+    <line id="linie-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
+    <circle id="linie-p" r="4" fill="var(--series-1)" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>
+    <rect id="linie-hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>
+  </svg>`;
+}
+function schoeneSchritte(lo, hi) {
+  const roh = (hi - lo) / 4, p = Math.pow(10, Math.floor(Math.log10(roh)));
+  for (const f of [1, 2, 2.5, 5, 10]) if (roh <= f * p) return f * p;
+  return 10 * p;
+}
+function kurzEuro(v) { return Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " T€" : Math.round(v) + " €"; }
+
+function viewAuswertung() {
+  const u = uebersicht();
+  const rc = u.rc;
+  const blau = "var(--series-1)", orange = "var(--series-2)", gruen = "var(--series-3)";
+  const blocks = [
+    ["Kosten / Sparen", u.zug, [["Kosten", u.kosten, blau], ["Sparen", u.sparen, orange], ["Real Cash", rc, gruen]], "Anteil an den Zugängen"],
+    ["fix / variabel", u.zug, [["fix", u.fix, blau], ["variabel", u.vari, orange], ["Real Cash", rc, gruen]], "Anteil an den Zugängen"],
+    ["Kosten fix / variabel", u.kostenFix + u.kostenVar + rc, [["fix", u.kostenFix, blau], ["variabel", u.kostenVar, orange], ["Real Cash", rc, gruen]], ""],
+    ["Sparen fix / variabel", u.sparenFix + u.sparenVar + rc, [["fix", u.sparenFix, blau], ["variabel", u.sparenVar, orange], ["Real Cash", rc, gruen]], ""],
+  ];
+  // größte Posten
+  const top = S.daten.posten.filter((p) => p.richtung === "Abgang").sort((a, b) => monatswert(b) - monatswert(a)).slice(0, 10);
+  const maxTop = monatswert(top[0] || { betrag: 1 }) || 1;
+  // nach Verursacher
+  const ver = {};
+  for (const p of S.daten.posten) if (p.richtung === "Abgang") ver[p.verursacher || "–"] = (ver[p.verursacher || "–"] || 0) + monatswert(p);
+  return `
+  <div class="donut-raster">${blocks.map(([titel, basis, teile, sub]) => `
+    <section class="karte">
+      <h2>${titel}</h2>
+      <div class="donut-wrap">${donut(teile, basis, titel)}
+        <table class="donut-tab num"><tbody>${teile.map(([n, v, c]) => `<tr><td><span class="farbe" style="background:${c}"></span>${n}</td><td>${basis ? PROZ.format(v / basis) : "–"}</td><td>${eur0(v)}</td></tr>`).join("")}</tbody></table>
+      </div>
+      ${sub ? `<div class="hinweis" style="margin-top:6px">${sub} (${eur0(basis)} / Monat)</div>` : ""}
+    </section>`).join("")}
+  </div>
+  <section class="karte" style="margin-top:12px">
+    <h2>Größte Abgänge (pro Monat)</h2>
+    <ul class="liste">${top.map((p) => `<li><button class="zeile" data-edit="${p.id}"><div class="zeile-haupt">
+      <div class="zeile-titel">${esc(p.bezeichnung)}</div>
+      <div class="balken"><span style="width:${(monatswert(p) / maxTop) * 100}%"></span></div></div>
+      <div class="zeile-betrag"><div class="b1 num">${eur(monatswert(p))}</div></div></button></li>`).join("")}</ul>
+  </section>
+  <section class="karte">
+    <h2>Abgänge nach Verursacher (pro Monat)</h2>
+    <table class="rechnung num"><tbody>${Object.entries(ver).sort((a, b) => b[1] - a[1]).map(([n, v]) => `<tr><td>${esc(n)}</td><td>${eur(v)}</td><td>${eur0(v * 12)}</td></tr>`).join("")}</tbody></table>
+  </section>`;
+}
+
+function donut(teile, basis, titel) {
+  const R = 50, r = 32, C = 60;
+  const pos = teile.map(([n, v, c]) => [n, Math.max(0, v), c]);
+  const total = pos.reduce((s, t) => s + t[1], 0) || 1;
+  let a = -Math.PI / 2, segs = "";
+  const gap = pos.filter((t) => t[1] > 0).length > 1 ? 0.025 : 0;
+  for (const [n, v, c] of pos) {
+    if (v <= 0) continue;
+    const w = (v / total) * Math.PI * 2;
+    const a0 = a + gap / 2, a1 = a + w - gap / 2;
+    a += w;
+    if (w >= Math.PI * 2 - 1e-6) { segs += `<circle cx="${C}" cy="${C}" r="${(R + r) / 2}" fill="none" stroke="${c}" stroke-width="${R - r}"/>`; continue; }
+    const big = a1 - a0 > Math.PI ? 1 : 0;
+    const p = (rad, ang) => `${(C + rad * Math.cos(ang)).toFixed(2)} ${(C + rad * Math.sin(ang)).toFixed(2)}`;
+    segs += `<path d="M${p(R, a0)} A${R} ${R} 0 ${big} 1 ${p(R, a1)} L${p(r, a1)} A${r} ${r} 0 ${big} 0 ${p(r, a0)} Z" fill="${c}" data-tip="${esc(n)}: ${eur(v)} (${PROZ.format(v / (basis || total))})"/>`;
+  }
+  return `<svg viewBox="0 0 120 120" role="img" aria-label="${esc(titel)}">${segs}</svg>`;
+}
+
+/* ---------- Interaktion ---------- */
+function binde(main, tab) {
+  $$("[data-edit]", main).forEach((b) => b.addEventListener("click", () => formular(S.daten.posten.find((p) => p.id === b.dataset.edit))));
+  if (tab === "posten") {
+    const suche = $("#suche");
+    suche.addEventListener("input", () => { S.filter.text = suche.value; LS.set("filter", S.filter); const pos = suche.selectionStart; render(); const s = $("#suche"); s.focus(); s.setSelectionRange(pos, pos); });
+    $$("[data-richtung]", main).forEach((b) => b.addEventListener("click", () => { S.filter.richtung = b.dataset.richtung; LS.set("filter", S.filter); render(); }));
+    $("#merkmal").addEventListener("change", (e) => { S.filter.merkmal = e.target.value; LS.set("filter", S.filter); render(); });
+  }
+  if (tab === "kalender") {
+    $("#kal-konto").addEventListener("change", (e) => { S.kalKonto = e.target.value; render(); });
+    $("#kal-jahr").addEventListener("change", (e) => { S.kalJahr = Number(e.target.value); render(); });
+    const svg = $("#linie");
+    if (svg) linienHover(svg, kalender(S.kalKonto, S.kalJahr));
+  }
+  $$("[data-tip]", main).forEach((el) => {
+    const zeigen = (ev) => tip(el.dataset.tip, ev.clientX, ev.clientY);
+    el.addEventListener("pointerenter", zeigen); el.addEventListener("pointermove", zeigen);
+    el.addEventListener("pointerleave", () => tip(null));
+  });
+}
+function tip(text, x, y) {
+  const t = $("#tooltip");
+  if (!text) { t.hidden = true; return; }
+  t.textContent = text; t.hidden = false;
+  const w = t.offsetWidth;
+  t.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + "px";
+  t.style.top = Math.max(8, y - t.offsetHeight - 14) + "px";
+}
+function linienHover(svg, k) {
+  const hit = $("#linie-hit", svg), lx = $("#linie-x", svg), pt = $("#linie-p", svg);
+  const vb = svg.viewBox.baseVal, L = Number(hit.getAttribute("x")), Wd = Number(hit.getAttribute("width"));
+  const ys = k.tage.map((t) => t.saldo);
+  let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys); if (hi - lo < 1) hi = lo + 1;
+  const st = schoeneSchritte(lo, hi); lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
+  const T = Number(hit.getAttribute("y")), Hh = Number(hit.getAttribute("height"));
+  const bewegen = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const sx = ((ev.clientX - r.left) / r.width) * vb.width;
+    const i = Math.max(0, Math.min(ys.length - 1, Math.round(((sx - L) / Wd) * (ys.length - 1))));
+    const cx = L + (i / (ys.length - 1)) * Wd, cy = T + (1 - (ys[i] - lo) / (hi - lo)) * Hh;
+    lx.setAttribute("x1", cx); lx.setAttribute("x2", cx); lx.setAttribute("visibility", "visible");
+    pt.setAttribute("cx", cx); pt.setAttribute("cy", cy); pt.setAttribute("visibility", "visible");
+    const t = k.tage[i];
+    const zeilen = t.posten.slice(0, 4).map((x) => `${x.betrag > 0 ? "+" : "−"}${eur(Math.abs(x.betrag))} ${x.p.bezeichnung}`);
+    if (t.posten.length > 4) zeilen.push(`… und ${t.posten.length - 4} weitere`);
+    tip(`${t.datum.toLocaleDateString("de-DE")}: ${eur(t.saldo)}${zeilen.length ? "\n" + zeilen.join("\n") : ""}`, ev.clientX, r.top + (cy / vb.height) * r.height);
+    $("#tooltip").style.whiteSpace = "pre-line";
+  };
+  hit.addEventListener("pointermove", bewegen);
+  hit.addEventListener("pointerdown", bewegen);
+  hit.addEventListener("pointerleave", () => { tip(null); lx.setAttribute("visibility", "hidden"); pt.setAttribute("visibility", "hidden"); });
+}
+
+/* ---------- Eingabemaske ---------- */
+function formular(p) {
+  const d = S.daten, neu = !p || !!p._neu;
+  const v = p ? structuredClone(p) : {
+    id: uid(), richtung: "Abgang", bezeichnung: "", art: "Lastschrift", rhythmus: "monatlich", tag: 1, monat: 1, intervall: 1,
+    betrag: 0, fixVariabel: "fix", kostenSparen: "Kosten", konto: d.einstellungen.kalenderKonto || d.listen.konten[0] || "",
+    verursacher: d.listen.verursacher[0] || "Gemeinschaft", notiz: "",
+  };
+  const dlg = $("#dlg");
+  const seg = (name, wert, opts) => `<div class="segment" role="group">${opts.map(([w, t]) => `<button type="button" data-seg="${name}" data-wert="${esc(w)}" aria-pressed="${wert === w}">${t}</button>`).join("")}</div>`;
+  const sel = (name, wert, opts, frei = true) => `<select name="${name}">${[...new Set([...(opts || []), ...(wert && !opts.includes(wert) ? [wert] : [])])].map((o) => `<option ${o === wert ? "selected" : ""}>${esc(o)}</option>`).join("")}${frei ? `<option value="__neu">+ Neu …</option>` : ""}</select>`;
+  const zeichne = () => {
+    const ub = v.richtung === "Übertrag", jr = v.rhythmus === "jährlich";
+    const tage = Array.from({ length: 31 }, (_, i) => i + 1);
+    dlg.innerHTML = `
+    <form method="dialog" id="pform" novalidate>
+      <div class="blatt-kopf">
+        <button type="button" class="text-btn" data-zu>Abbrechen</button>
+        <h2 id="dlg-titel">${neu ? "Neuer Posten" : "Posten bearbeiten"}</h2>
+        <button type="submit" class="text-btn">Sichern</button>
+      </div>
+      <div class="blatt-inhalt">
+        <div class="feldgruppe">
+          <div class="seg-feld">${seg("richtung", v.richtung, [["Abgang", "Abgang"], ["Zugang", "Zugang"], ["Übertrag", "Übertrag"]])}</div>
+          <div class="feld"><label for="f-bez">Bezeichnung</label><input id="f-bez" name="bezeichnung" value="${esc(v.bezeichnung)}" placeholder="z. B. Strom" autocomplete="off" required></div>
+          <div class="feld"><label>Zahlungsart</label>${sel("art", v.art, d.listen.arten)}</div>
+        </div>
+        <div class="gruppen-titel">Betrag & Termin</div>
+        <div class="feldgruppe">
+          <div class="seg-feld">${seg("rhythmus", v.rhythmus, [["monatlich", "Monatlich"], ["jährlich", "Jährlich"]])}</div>
+          ${ub ? `<div class="seg-feld">${seg("betragAuto", v.betragAuto ? "1" : "0", [["1", "Automatisch (Summe Zielkonto)"], ["0", "Fester Betrag"]])}</div>` : ""}
+          ${ub && v.betragAuto ? `<div class="feld"><span class="lbl">Betrag</span><span class="num">${eur(uebertragBetrag(v))}</span></div>` :
+            `<div class="feld"><label for="f-betrag">${jr ? "Betrag pro Zahlung" : "Betrag pro Monat"}</label><input id="f-betrag" name="betrag" inputmode="decimal" value="${v.betrag ? String(v.betrag).replace(".", ",") : ""}" placeholder="0,00 €"></div>`}
+          ${jr ? `<div class="feld"><label>Monat</label><select name="monat">${MONATE.map((m, i) => `<option value="${i + 1}" ${v.monat === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select></div>` : ""}
+          <div class="feld"><label>${jr ? "Tag" : "Zahltag im Monat"}</label><select name="tag">${tage.map((t) => `<option ${v.tag === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+          ${jr ? `<div class="feld"><label>Wiederholung</label><select name="intervall">${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${intervall(v) === i ? "selected" : ""}>${i === 1 ? "jedes Jahr" : `alle ${i} Jahre`}</option>`).join("")}</select></div>
+            ${intervall(v) > 1 ? `<div class="feld"><label for="f-bj">Nächstes Mal im Jahr</label><input id="f-bj" name="bezugsjahr" inputmode="numeric" value="${v.bezugsjahr || new Date().getFullYear()}"></div>` : ""}` : ""}
+        </div>
+        <div class="vorschau num" id="vorschau"></div>
+        <div class="gruppen-titel">Zuordnung</div>
+        <div class="feldgruppe">
+          ${!ub && v.richtung === "Abgang" ? `
+          <div class="seg-feld"><span class="lbl">fix / variabel</span>${seg("fixVariabel", v.fixVariabel, [["fix", "fix"], ["variabel", "variabel"]])}</div>
+          <div class="seg-feld"><span class="lbl">Kosten / Sparen</span>${seg("kostenSparen", v.kostenSparen, [["Kosten", "Kosten"], ["Sparen", "Sparen"]])}</div>` : ""}
+          <div class="feld"><label>${ub ? "Von Konto" : "Konto"}</label>${sel("konto", v.konto, d.listen.konten)}</div>
+          ${ub ? `<div class="feld"><label>Auf Konto</label>${sel("zielkonto", v.zielkonto || "", d.listen.konten)}</div>` : ""}
+          <div class="feld"><label>Verursacher</label>${sel("verursacher", v.verursacher, d.listen.verursacher)}</div>
+          <div class="feld block"><label for="f-notiz">Notiz</label><textarea id="f-notiz" name="notiz" rows="2">${esc(v.notiz)}</textarea></div>
+        </div>
+        <button type="submit" class="knopf primaer">Sichern</button>
+        ${neu ? "" : `<button type="button" class="knopf sekundaer" data-dupl>Duplizieren</button><button type="button" class="knopf gefahr" data-loeschen>Löschen</button>`}
+      </div>
+    </form>`;
+    vorschau();
+    const f = $("#pform");
+    f.addEventListener("input", (e) => { lesen(); if (["intervall"].includes(e.target.name)) { zeichne(); return; } vorschau(); });
+    f.addEventListener("change", async (e) => {
+      if (e.target.tagName === "SELECT" && e.target.value === "__neu") {
+        const name = prompt("Neuer Eintrag:");
+        const listeName = { konto: "konten", zielkonto: "konten", verursacher: "verursacher", art: "arten" }[e.target.name];
+        if (name && name.trim()) { if (!d.listen[listeName].includes(name.trim())) d.listen[listeName].push(name.trim()); v[e.target.name] = name.trim(); }
+        lesen(true); zeichne(); return;
+      }
+      lesen();
+      if (["intervall", "zielkonto"].includes(e.target.name)) zeichne();
+    });
+    $$("[data-seg]", f).forEach((b) => b.addEventListener("click", () => {
+      lesen();
+      const n = b.dataset.seg, w = b.dataset.wert;
+      v[n] = n === "betragAuto" ? w === "1" : w;
+      if (n === "richtung") {
+        if (w === "Zugang" || w === "Übertrag") { v.fixVariabel = "-"; v.kostenSparen = "-"; }
+        else if (v.fixVariabel === "-") { v.fixVariabel = "fix"; v.kostenSparen = "Kosten"; }
+        if (w === "Übertrag") { v.betragAuto ??= true; v.rhythmus = "monatlich"; v.zielkonto ||= d.listen.konten.find((k) => k !== v.konto) || ""; }
+      }
+      zeichne();
+    }));
+    $("[data-zu]", f).addEventListener("click", () => dlg.close());
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault(); lesen();
+      if (!v.bezeichnung.trim()) { $("#f-bez").focus(); status("Bitte eine Bezeichnung eingeben", true); return; }
+      if (Number.isNaN(v.betrag)) { $("#f-betrag").focus(); status("Betrag ungültig", true); return; }
+      if (v.richtung === "Übertrag" && !v.zielkonto) { status("Bitte ein Zielkonto wählen", true); return; }
+      const listen = structuredClone(d.listen);
+      dlg.close();
+      await aendern((x) => {
+        x.listen = { ...x.listen, konten: [...new Set([...x.listen.konten, ...listen.konten])], verursacher: [...new Set([...x.listen.verursacher, ...listen.verursacher])], arten: [...new Set([...x.listen.arten, ...listen.arten])] };
+        const i = x.posten.findIndex((q) => q.id === v.id);
+        const sauber = bereinigen(v);
+        if (i >= 0) x.posten[i] = sauber; else x.posten.push(sauber);
+      }, neu ? "Posten angelegt" : "Gespeichert");
+    });
+    $("[data-loeschen]", f)?.addEventListener("click", async () => {
+      if (!confirm(`„${v.bezeichnung}“ wirklich löschen?`)) return;
+      dlg.close();
+      await aendern((x) => { x.posten = x.posten.filter((q) => q.id !== v.id); }, "Gelöscht");
+    });
+    $("[data-dupl]", f)?.addEventListener("click", () => { dlg.close(); formular({ ...structuredClone(v), id: uid(), bezeichnung: v.bezeichnung + " (Kopie)", _neu: true }); });
+  };
+  const lesen = (ohneBetrag) => {
+    const f = $("#pform"); if (!f) return;
+    const fd = new FormData(f);
+    for (const [k, val] of fd.entries()) {
+      if (val === "__neu") continue;
+      if (k === "betrag") { if (!ohneBetrag) v.betrag = zahl(val); }
+      else if (["tag", "monat", "intervall", "bezugsjahr"].includes(k)) v[k] = Number(val) || undefined;
+      else v[k] = val;
+    }
+  };
+  const vorschau = () => {
+    const el = $("#vorschau"); if (!el) return;
+    if (Number.isNaN(v.betrag)) { el.textContent = "Bitte einen gültigen Betrag eingeben, z. B. 49,90"; return; }
+    const mw = monatswert(v);
+    el.textContent = v.rhythmus === "jährlich" ? `entspricht ${eur(mw)} pro Monat` : `entspricht ${eur(mw * 12)} pro Jahr`;
+  };
+  if (p && p._neu) { delete v._neu; }
+  zeichne();
+  dlg.showModal();
+  if (neu) setTimeout(() => $("#f-bez")?.focus(), 50);
+}
+// eine Kopie nur mit den Feldern, die zur gewählten Art gehören
+function bereinigen(v) {
+  const p = { id: v.id, richtung: v.richtung, bezeichnung: v.bezeichnung.trim(), art: v.art, rhythmus: v.rhythmus, tag: v.tag || 1,
+    betrag: Math.round((v.betrag || 0) * 100) / 100, fixVariabel: v.fixVariabel, kostenSparen: v.kostenSparen,
+    konto: v.konto, verursacher: v.verursacher, notiz: v.notiz || "" };
+  if (v.rhythmus === "jährlich") { p.monat = v.monat || 1; p.intervall = v.intervall || 1; if (p.intervall > 1) p.bezugsjahr = v.bezugsjahr || new Date().getFullYear(); }
+  if (v.richtung === "Übertrag") { p.zielkonto = v.zielkonto; p.betragAuto = !!v.betragAuto; p.fixVariabel = "-"; p.kostenSparen = "-"; }
+  if (v.richtung === "Zugang") { p.fixVariabel = "-"; p.kostenSparen = "-"; }
+  return p;
+}
+
+/* ---------- Einstellungen ---------- */
+function einstellungen() {
+  const d = S.daten, dlg = $("#dlg");
+  const konto = d.einstellungen.kalenderKonto || d.listen.konten[0];
+  const ab = d.einstellungen.anfangsbestand || {};
+  dlg.innerHTML = `
+  <form method="dialog" id="eform">
+    <div class="blatt-kopf"><button type="button" class="text-btn" data-zu>Schließen</button><h2 id="dlg-titel">Einstellungen</h2><button type="submit" class="text-btn">Sichern</button></div>
+    <div class="blatt-inhalt">
+      <div class="gruppen-titel">Planung</div>
+      <div class="feldgruppe">
+        <div class="feld"><label for="e-ziel">Rücklagen-Ziel</label><input id="e-ziel" name="ziel" inputmode="decimal" value="${String(d.einstellungen.ruecklagenZiel || "").replace(".", ",")}"></div>
+        <div class="feld"><label>Hauptkonto</label><select name="konto">${d.listen.konten.map((k) => `<option ${k === konto ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+        ${d.listen.konten.map((k, i) => `<div class="feld"><label for="e-ab${i}">Anfangsbestand ${esc(kurzKonto(k))}</label><input id="e-ab${i}" data-konto="${esc(k)}" name="ab" inputmode="decimal" placeholder="automatisch" value="${typeof ab[k] === "number" ? String(ab[k]).replace(".", ",") : ""}"></div>`).join("")}
+      </div>
+      <p class="vorschau">Ohne Anfangsbestand berechnet der Kalender automatisch den nötigen Startbestand am 01.01., damit das Konto nie unter 0 € fällt.</p>
+      <div class="gruppen-titel">Daten</div>
+      <button type="button" class="knopf sekundaer" data-export-json>Sicherung herunterladen (JSON)</button>
+      <button type="button" class="knopf sekundaer" data-export-csv>Als Tabelle exportieren (CSV für Excel)</button>
+      <button type="button" class="knopf sekundaer" data-import>Daten importieren (JSON) …</button>
+      <input type="file" accept="application/json,.json" id="e-datei" hidden>
+      ${DEMO ? "" : `
+      <div class="gruppen-titel" style="margin-top:14px">OneDrive</div>
+      <div class="feldgruppe"><div class="feld block"><label for="e-pfad">Speicherort der Datei</label><input id="e-pfad" name="pfad" style="text-align:left" value="${esc(dateipfad())}"></div></div>
+      <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
+      <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
+      ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1</p>
+    </div>
+  </form>`;
+  const f = $("#eform");
+  $("[data-zu]", f).addEventListener("click", () => dlg.close());
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const ziel = zahl(fd.get("ziel")), hk = fd.get("konto");
+    const abn = {};
+    $$("[name=ab]", f).forEach((i) => { const n = zahl(i.value); if (i.value.trim() && !Number.isNaN(n)) abn[i.dataset.konto] = n; });
+    if (!DEMO) { const pf = String(fd.get("pfad") || "").trim().replace(/^\/+/, ""); if (pf && pf !== dateipfad()) { LS.set("dateipfad", pf); dlg.close(); start(); return; } }
+    dlg.close();
+    await aendern((x) => { x.einstellungen.ruecklagenZiel = Number.isNaN(ziel) ? 0 : ziel; x.einstellungen.kalenderKonto = hk; x.einstellungen.anfangsbestand = abn; });
+  });
+  $("[data-export-json]", f).addEventListener("click", () => herunterladen(`realcash-sicherung-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S.daten, null, 1), "application/json"));
+  $("[data-export-csv]", f).addEventListener("click", () => herunterladen(`realcash-${new Date().toISOString().slice(0, 10)}.csv`, csv(), "text/csv"));
+  $("[data-import]", f).addEventListener("click", () => $("#e-datei").click());
+  $("#e-datei").addEventListener("change", async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const neu = normalisieren(JSON.parse(await file.text()));
+      if (!confirm(`${neu.posten.length} Posten importieren? Die aktuellen Daten werden ersetzt.`)) return;
+      dlg.close();
+      await aendern((x) => { Object.keys(x).forEach((k) => delete x[k]); Object.assign(x, neu); }, "Importiert");
+    } catch (err) { fehler(new Error("Datei konnte nicht gelesen werden: " + err.message)); }
+  });
+  $("[data-neu-laden]", f)?.addEventListener("click", () => { dlg.close(); start(); });
+  $("[data-abmelden]", f)?.addEventListener("click", () => { if (confirm("Auf diesem Gerät abmelden?")) AUTH.abmelden(); });
+  $("[data-demo-reset]", f)?.addEventListener("click", () => { LS.del("demo"); dlg.close(); start(); });
+  dlg.showModal();
+}
+function herunterladen(name, inhalt, typ) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([inhalt], { type: typ + ";charset=utf-8" }));
+  a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function csv() {
+  const k = ["Abgang/Zugang", "Bezeichnung", "Art", "Zahldatum", "Monatsbetrag", "Jahresbetrag", "fix/variabel", "Kosten/Sparen", "Monat/Jahr", "Zahl-/Zielkonto", "Verursacher", "Wiederholung", "Notiz"];
+  const z = (n) => (Math.round(n * 100) / 100).toFixed(2).replace(".", ",");
+  const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  const zeilen = [...S.daten.posten].sort((a, b) => sortKey(a) - sortKey(b)).map((p) => [
+    p.richtung === "Übertrag" ? "Abgang (Übertrag)" : p.richtung, p.bezeichnung, p.art,
+    p.rhythmus === "jährlich" ? `${String(p.monat).padStart(2, "0")}-${String(p.tag).padStart(2, "0")}` : p.tag,
+    z(monatswert(p)), z(jahreswert(p)), p.fixVariabel, p.kostenSparen, p.rhythmus === "jährlich" ? "Jahr" : "Monat",
+    p.richtung === "Übertrag" ? `${p.konto} → ${p.zielkonto}` : p.konto, p.verursacher, intervall(p) > 1 ? `alle ${intervall(p)} Jahre ab ${p.bezugsjahr}` : "", p.notiz,
+  ].map(q).join(";"));
+  return "﻿" + [k.map(q).join(";"), ...zeilen].join("\r\n");
+}
+
+/* ---------- Start ---------- */
+function zeigeLogin(text) {
+  $("#btn-neu").hidden = true;
+  $("#inhalt").innerHTML = `<div class="login">
+    <h2>Anmelden</h2>
+    <p>${esc(text || "Meldet euch mit eurem Microsoft-Konto an. Die Daten werden direkt aus eurem OneDrive geladen.")}</p>
+    <button class="knopf primaer" id="btn-login">Mit Microsoft anmelden</button>
+  </div>`;
+  $("#btn-login").addEventListener("click", () => AUTH.anmelden());
+}
+function zeigeKeineDatei() {
+  $("#btn-neu").hidden = true;
+  $("#inhalt").innerHTML = `<div class="login">
+    <h2>Noch keine Daten</h2>
+    <p>Im OneDrive wurde unter „${esc(dateipfad())}“ keine Datei gefunden.</p>
+    <button class="knopf primaer" id="btn-imp">Datei importieren …</button>
+    <button class="knopf sekundaer" id="btn-leer">Mit leerer Liste beginnen</button>
+    <button class="knopf sekundaer" id="btn-einst">Speicherort ändern</button>
+    <input type="file" accept="application/json,.json" id="imp-datei" hidden>
+  </div>`;
+  $("#btn-imp").addEventListener("click", () => $("#imp-datei").click());
+  $("#imp-datei").addEventListener("change", async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try { await SPEICHER.schreiben(normalisieren(JSON.parse(await file.text())), false); status("Importiert"); render(); }
+    catch (err) { fehler(err); }
+  });
+  $("#btn-leer").addEventListener("click", async () => {
+    try { await SPEICHER.schreiben(normalisieren({ posten: [], listen: { konten: ["Girokonto"], verursacher: ["Gemeinschaft"] } }), false); render(); } catch (err) { fehler(err); }
+  });
+  $("#btn-einst").addEventListener("click", () => {
+    const p = prompt("Speicherort im OneDrive (Ordner/Datei.json):", dateipfad());
+    if (p) { LS.set("dateipfad", p.trim().replace(/^\/+/, "")); start(); }
+  });
+}
+
+async function start() {
+  status(DEMO ? "Demo-Modus · Beispieldaten" : "Laden …");
+  try {
+    if (!DEMO) await AUTH.rueckkehr();
+    // zuerst den letzten Stand anzeigen, dann frisch laden
+    const cache = !DEMO && LS.get("cache", null);
+    if (cache && !S.daten && LS.get("token", null)) { S.daten = normalisieren(cache.daten); render(); }
+    await SPEICHER.laden();
+    render();
+    status(DEMO ? "Demo-Modus · Beispieldaten" : "Aktuell");
+  } catch (e) {
+    if (e instanceof NichtAngemeldet) zeigeLogin();
+    else if (e instanceof KeineDatei) zeigeKeineDatei();
+    else if (S.daten) status("Offline – letzter Stand wird angezeigt", true);
+    else { zeigeLogin("Fehler: " + (e.message || e)); }
+  }
+}
+
+window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+$("#btn-neu").addEventListener("click", () => S.daten && formular(null));
+$("#btn-einstellungen").addEventListener("click", () => S.daten && einstellungen());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !DEMO && S.daten && !$("#dlg").open) SPEICHER.laden().then(render).catch(() => {}); });
+if (!location.hash) history.replaceState(null, "", "#uebersicht");
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+start();
+
+// für Tests
+window.__rc = { uebersicht, kalender, buchungen, normalisieren, S };

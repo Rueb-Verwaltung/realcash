@@ -28,6 +28,7 @@ function zahl(s) {
   s = String(s || "").trim().replace(/\s|€/g, "");
   if (!s) return 0;
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); // "150.000" = Tausenderpunkte
   const n = Number(s);
   return Number.isFinite(n) ? n : NaN;
 }
@@ -275,6 +276,19 @@ function empfehlungen(d = S.daten) {
       schluessel: Math.round(u.sparen / u.zug * 100), aktionen: [] });
   }
 
+  // 10) Vermögen: Zinsbindungen, fehlende Angaben
+  out.push(...vermoegenEmpfehlungen(d));
+  const vs = vermoegenSumme(d);
+  if (!vListe(d).length && d.posten.some((p) => istAb(p) && RE_KREDIT.test(p.bezeichnung))) {
+    add({ id: "vermoegen-start", stufe: "tipp", titel: "Kredite & Immobilien im Vermögen erfassen",
+      text: "Mit Restschuld und Zinssatz trennt die App jede Rate in Zins und Tilgung, zeigt die Restschuld am Ende der Zinsbindung und das Eigenkapital pro Objekt.",
+      schluessel: 1, aktionen: [["vermoegen", "", "Vermögen öffnen"]] });
+  } else if (vs.fehlt) {
+    add({ id: "vermoegen-fehlt", stufe: "info", titel: `${vs.fehlt} Angaben im Vermögen fehlen`,
+      text: "Restschulden, Zinssätze, Guthaben und Immobilienwerte – ohne sie bleiben Nettovermögen und Zins/Tilgung unvollständig.",
+      schluessel: vs.fehlt, aktionen: [["vermoegen", "", "Vermögen öffnen"]] });
+  }
+
   const rang = { wichtig: 0, tipp: 1, info: 2, gut: 3 };
   const aus = d.einstellungen.ausgeblendet || {};
   return out
@@ -362,6 +376,7 @@ function normalisieren(d) {
   d.listen.verursacher ||= [];
   d.listen.arten ||= ["Lastschrift", "Dauerauftrag", "Überweisung", "manuell"];
   d.posten ||= [];
+  d.vermoegen ||= [];
   for (const p of d.posten) {
     p.id ||= uid();
     p.betrag = Number(p.betrag) || 0;
@@ -539,7 +554,7 @@ function fehler(e) {
 }
 
 /* ---------- Ansichten ---------- */
-const VIEWS = { uebersicht: viewUebersicht, posten: viewPosten, kalender: viewKalender, auswertung: viewAuswertung };
+const VIEWS = { uebersicht: viewUebersicht, posten: viewPosten, kalender: viewKalender, vermoegen: viewVermoegen, auswertung: viewAuswertung };
 function aktuellerTab() { const t = location.hash.slice(1); return VIEWS[t] ? t : "uebersicht"; }
 function render() {
   if (!S.daten) return;
@@ -920,6 +935,7 @@ function binde(main, tab) {
       await aendern((x) => { const a = { ...(x.einstellungen.anfangsbestand || {}) }; delete a[konto]; x.einstellungen.anfangsbestand = a; }, "Automatisch");
     });
   }
+  if (tab === "vermoegen") bindeVermoegen(main);
   // Empfehlungen
   $$("[data-ausblenden]", main).forEach((b) => b.addEventListener("click", async () => {
     const id = b.dataset.ausblenden, key = b.dataset.schluessel;
@@ -932,6 +948,7 @@ function binde(main, tab) {
   $$("[data-aktion]", main).forEach((b) => b.addEventListener("click", () => {
     const typ = b.dataset.aktion, wert = b.dataset.wert;
     if (typ === "kalender") { S.kalKonto = hauptkonto(); location.hash = "#kalender"; }
+    if (typ === "vermoegen") location.hash = "#vermoegen";
     if (typ === "filter") { S.filter = { text: wert, richtung: "alle", merkmal: "" }; LS.set("filter", S.filter); location.hash = "#posten"; }
   }));
   $("[data-alle-next]", main)?.addEventListener("click", () => { S.alleNext = true; render(); });
@@ -1021,6 +1038,7 @@ function formular(p) {
           <div class="feld"><label>${ub ? "Von Konto" : "Konto"}</label>${sel("konto", v.konto, d.listen.konten)}</div>
           ${ub ? `<div class="feld"><label>Auf Konto</label>${sel("zielkonto", v.zielkonto || "", d.listen.konten)}</div>` : ""}
           <div class="feld"><label>Verursacher</label>${sel("verursacher", v.verursacher, d.listen.verursacher)}</div>
+          ${vListe(d).length ? `<div class="feld"><label>Gehört zu</label><select name="verknuepft"><option value="">– nichts –</option>${vListe(d).map((x) => `<option value="${x.id}" ${v.verknuepft === x.id ? "selected" : ""}>${esc(x.name)} · ${VTYP[x.typ].name}</option>`).join("")}</select></div>` : ""}
           <div class="feld block"><label for="f-notiz">Notiz</label><textarea id="f-notiz" name="notiz" rows="2">${esc(v.notiz)}</textarea></div>
         </div>
         <button type="submit" class="knopf primaer">Sichern</button>
@@ -1102,6 +1120,7 @@ function bereinigen(v) {
   if (v.rhythmus === "jährlich") { p.monat = v.monat || 1; p.intervall = v.intervall || 1; if (p.intervall > 1) p.bezugsjahr = v.bezugsjahr || new Date().getFullYear(); }
   if (v.richtung === "Übertrag") { p.zielkonto = v.zielkonto; p.betragAuto = !!v.betragAuto; p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.richtung === "Zugang") { p.fixVariabel = "-"; p.kostenSparen = "-"; }
+  if (v.verknuepft) p.verknuepft = v.verknuepft;
   return p;
 }
 
@@ -1139,7 +1158,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.5</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.6</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1362,7 +1381,7 @@ async function start() {
 }
 
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
-$("#btn-neu").addEventListener("click", () => S.daten && formular(null));
+$("#btn-neu").addEventListener("click", () => S.daten && (aktuellerTab() === "vermoegen" ? vTypWaehlen() : formular(null)));
 $("#btn-einstellungen").addEventListener("click", () => S.daten && einstellungen());
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !DEMO && S.daten && !$("#dlg").open) SPEICHER.laden().then(render).catch(() => {}); });
 if (!location.hash) history.replaceState(null, "", "#uebersicht");
@@ -1370,4 +1389,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 start();
 
 // für Tests
-window.__rc = { uebersicht, kalender, buchungen, normalisieren, S };
+window.__rc = { uebersicht, kalender, buchungen, normalisieren, S, vermoegenSumme, objektRechnung, kreditProjektion, bausparProjektion, empfehlungen };

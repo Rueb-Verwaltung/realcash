@@ -317,3 +317,34 @@ a.karte.soll { background: linear-gradient(135deg, var(--accent-soft), var(--sur
 .aufteilung { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); margin-top: 8px; }
 .aufteilung b { color: var(--text); }
 .aufteilung b.neg { color: var(--neg); }
+
+/* ---------- Vermögen ---------- */
+.tabs { grid-template-columns: repeat(5, 1fr); }
+.tabs a span { font-size: 10.5px; }
+.bilanz { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.bilanz div { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+.bilanz span { display: block; font-size: 11px; color: var(--text-2); }
+.bilanz b { font-size: 15px; }
+.bilanz b.neg { color: var(--neg); }
+.bilanz-balken { display: grid; gap: 4px; margin: 4px 0 2px; }
+.bilanz-balken span { display: block; height: 8px; width: var(--w); background: var(--c); border-radius: 4px; min-width: 2px; }
+.v-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); }
+.v-icon svg { width: 19px; height: 19px; fill: var(--text-2); }
+.v-icon.klein { width: 30px; height: 30px; border-radius: 9px; }
+.v-icon.klein svg { width: 17px; height: 17px; }
+.objekt-kopf { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: 0; padding: 0 0 10px; cursor: pointer; text-align: left; }
+.objekt-titel { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.objekt-titel b { font-size: 16px; }
+.objekt-kopf > .num { font-weight: 700; font-size: 16px; white-space: nowrap; }
+.fehlt { color: var(--st-tipp) !important; font-weight: 600; font-size: 13px !important; }
+.objekt-zahlen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.objekt-zahlen div { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+.objekt-zahlen span { display: block; font-size: 11px; color: var(--text-2); }
+.objekt-zahlen b { font-size: 14px; }
+.beleihung { margin: 10px 0 4px; }
+.beleihung .hinweis { font-size: 12px; }
+.objekt-rechnung { margin-top: 8px; font-size: 14px; }
+.objekt .liste .zeile-sub { white-space: normal; }
+.leerstart p { color: var(--text-2); }
+.typ-knopf { display: flex; align-items: center; gap: 12px; text-align: left; }
+.klein-text { font-size: 14px !important; flex: 1 !important; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

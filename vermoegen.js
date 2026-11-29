@@ -357,6 +357,88 @@ function vFormular(alt, typNeu) {
   if (!dlg.open) dlg.showModal();
 }
 
+/* ---------- Excel-Blatt "Vermögen" (Format-IDs 32–37 stammen aus der Vorlage) ---------- */
+function vermoegenBlatt(d, { T, N, F }) {
+  const KOPF = 32, EURO = 4, EURO_FETT = 33, TITEL = 34, PROZENT = 35, FETT = 36, HINWEIS = 37;
+  const deDatum = (s) => (s ? s.split("-").reverse().join(".") : "");
+  const zeilen = [];
+  const zeile = (r, zellen) => zeilen.push(`<row r="${r}">${zellen.join("")}</row>`);
+  zeile(1, [T("A1", TITEL, "Vermögen")]);
+  zeile(2, [T("A2", HINWEIS, `Stand ${new Date().toLocaleDateString("de-DE")} · Restschulden und Guthaben ab eurem Stichtag mit Rate und Zins fortgeschrieben, Depots ohne Kursentwicklung, Immobilienwerte geschätzt.`)]);
+  const liste = vListe(d);
+  if (!liste.length) { zeile(4, [T("A4", 0, "Noch keine Vermögensdaten erfasst.")]); return zeilen.join(""); }
+
+  // Reihenfolge: jede Immobilie mit ihren Krediten und Bausparverträgen, danach alles ohne Objekt
+  const imms = liste.filter((v) => v.typ === "immobilie");
+  const reihe = [];
+  for (const i of imms) reihe.push(i, ...liste.filter((v) => v.typ !== "immobilie" && v.objekt === i.id));
+  reihe.push(...liste.filter((v) => !reihe.includes(v)));
+
+  const START = 13, ende = START + reihe.length - 1;
+  const bereich = (sp) => `$${sp}$${START}:$${sp}$${ende}`;
+  zeile(4, [T("A4", FETT, "Immobilien"), F("B4", EURO, `SUMIF(${bereich("A")},"Immobilie",${bereich("D")})`)]);
+  zeile(5, [T("A5", FETT, "Bausparguthaben"), F("B5", EURO, `SUMIF(${bereich("A")},"Bausparvertrag",${bereich("D")})`)]);
+  zeile(6, [T("A6", FETT, "Depots & Konten"), F("B6", EURO, `SUMIF(${bereich("A")},"Depot / Konto",${bereich("D")})`)]);
+  zeile(7, [T("A7", FETT, "Restschulden"), F("B7", EURO, `-SUM(${bereich("E")})`)]);
+  zeile(8, [T("A8", FETT, "Nettovermögen"), F("B8", EURO_FETT, "SUM(B4:B7)")]);
+  zeile(9, [T("A9", FETT, "Vermögensaufbau / Monat"), F("B9", EURO, `SUM(${bereich("K")})+SUMIF(${bereich("A")},"Bausparvertrag",${bereich("I")})+SUMIF(${bereich("A")},"Depot / Konto",${bereich("I")})`),
+    T("C9", HINWEIS, "Tilgung + Spar- und Bausparraten")]);
+  const kopf = ["Typ", "Bezeichnung", "Objekt", "Wert / Guthaben heute", "Restschuld heute", "Stand vom", "Zins % p. a.", "Zinsbindung bis",
+    "Rate / Sparrate mtl.", "davon Zins mtl.", "davon Tilgung mtl.", "Restschuld Ende Zinsbindung", "Bausparsumme", "Notiz"];
+  const SP = "ABCDEFGHIJKLMN";
+  zeile(12, kopf.map((k, i) => T(`${SP[i]}12`, KOPF, k)));
+  reihe.forEach((v, n) => {
+    const r = START + n, z = [];
+    const obj = v.objekt && vFind(v.objekt, d);
+    z.push(T(`A${r}`, 0, VTYP[v.typ].name), T(`B${r}`, 0, v.name), T(`C${r}`, 0, obj ? obj.name : ""));
+    if (v.typ === "immobilie") {
+      if (v.wert != null) z.push(N(`D${r}`, EURO, v.wert));
+      z.push(T(`F${r}`, 0, deDatum(v.wertDatum)));
+    } else if (v.typ === "kredit") {
+      const k = kreditProjektion(v, d);
+      if (k.Rheute != null) z.push(N(`E${r}`, EURO, k.Rheute));
+      z.push(T(`F${r}`, 0, deDatum(v.stichtag)));
+      if (v.zins != null) z.push(N(`G${r}`, 0, v.zins));
+      z.push(T(`H${r}`, 0, deDatum(v.zinsbindungBis)));
+      z.push(N(`I${r}`, EURO, k.rate));
+      if (k.Rheute != null) z.push(N(`J${r}`, EURO, k.zinsJetzt), N(`K${r}`, EURO, k.tilgJetzt));
+      if (k.Rbis != null) z.push(N(`L${r}`, EURO, k.Rbis));
+    } else if (v.typ === "bauspar") {
+      const b = bausparProjektion(v, d);
+      if (b.Gheute != null) z.push(N(`D${r}`, EURO, b.Gheute));
+      z.push(T(`F${r}`, 0, deDatum(v.stichtag)));
+      if (v.zins != null) z.push(N(`G${r}`, 0, v.zins));
+      z.push(N(`I${r}`, EURO, b.rate));
+      if (b.summe != null) z.push(N(`M${r}`, EURO, b.summe));
+    } else {
+      const p = depotProjektion(v, d);
+      if (p.Wheute != null) z.push(N(`D${r}`, EURO, p.Wheute));
+      z.push(T(`F${r}`, 0, deDatum(v.stichtag)), N(`I${r}`, EURO, p.rate));
+    }
+    if (v.notiz) z.push(T(`N${r}`, 0, v.notiz));
+    // Zellen müssen in Spaltenreihenfolge stehen
+    z.sort((a, b) => SP.indexOf(a.match(/r="([A-N])/)[1]) - SP.indexOf(b.match(/r="([A-N])/)[1]));
+    zeile(r, z);
+  });
+
+  // Objekt-Rechnung je Immobilie
+  if (imms.length) {
+    let r = ende + 3;
+    zeile(r, [T(`A${r}`, FETT, "Objekt-Rechnung pro Monat"), T(`B${r}`, HINWEIS, "vor Steuern und ohne Instandhaltungsrücklage")]);
+    r++;
+    const k2 = ["Objekt", "Mieteinnahmen", "Betriebskosten", "Zinsen", "Überschuss vor Tilgung", "Tilgung & Bausparen", "Cashflow", "Eigenkapital", "Beleihung"];
+    zeile(r, k2.map((k, i) => T(`${SP[i]}${r}`, KOPF, k)));
+    for (const i of imms) {
+      r++;
+      const o = objektRechnung(i, d);
+      zeile(r, [T(`A${r}`, 0, i.name), N(`B${r}`, EURO, o.miete), N(`C${r}`, EURO, o.kosten), N(`D${r}`, EURO, o.zinsen),
+        F(`E${r}`, EURO_FETT, `B${r}-C${r}-D${r}`), N(`F${r}`, EURO, o.tilgung + o.bausparen), F(`G${r}`, EURO_FETT, `E${r}-F${r}`),
+        ...(o.eigenkapital != null ? [N(`H${r}`, EURO, o.eigenkapital)] : []), ...(o.beleihung != null ? [N(`I${r}`, PROZENT, o.beleihung)] : [])]);
+    }
+  }
+  return zeilen.join("");
+}
+
 /* ---------- Empfehlungen aus dem Vermögen ---------- */
 function vermoegenEmpfehlungen(d) {
   const out = [];

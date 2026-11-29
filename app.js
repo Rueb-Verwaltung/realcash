@@ -1158,7 +1158,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.6</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.7</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1219,7 +1219,7 @@ function skriptLaden(src) {
 }
 async function excelErzeugen(d = S.daten) {
   if (!window.JSZip) await skriptLaden("lib/jszip.min.js");
-  const res = await fetch("vorlage/realcash-vorlage.xlsx?v=7");
+  const res = await fetch("vorlage/realcash-vorlage.xlsx?v=10");
   if (!res.ok) throw new Error("Vorlage nicht gefunden");
   const zip = await JSZip.loadAsync(await res.arrayBuffer());
   const x = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
@@ -1246,24 +1246,27 @@ async function excelErzeugen(d = S.daten) {
   zeilen.forEach((z, i) => {
     const r = i + 2, p = z.p, zu = z.typ !== "Abgang";
     const tag = String(p.tag || 1), datum = `${String(p.monat || 1).padStart(2, "0")}-${tag.padStart(2, "0")}`;
-    xml += `<row r="${r}" spans="1:12">` +
+    const gehoert = p.verknuepft && vFind(p.verknuepft, d);
+    xml += `<row r="${r}" spans="1:13">` +
       T(`A${r}`, 0, z.typ) + T(`B${r}`, 0, z.bez) + T(`C${r}`, 2, p.art || "") +
       (z.jr ? T(`D${r}`, 10, datum) : N(`D${r}`, 2, Number(tag))) +
       (z.auto ? F(`E${r}`, 14, SUMME_UEBERTRAG) : z.jr ? F(`E${r}`, 14, `${TE}[[#This Row],[Jahresbetrag]]/12`) : N(`E${r}`, 4, z.betrag)) +
       (z.jr ? N(`F${r}`, 4, z.betrag) : F(`F${r}`, 14, `${TE}[[#This Row],[Monatsbetrag]]*12`)) +
       T(`G${r}`, 2, zu ? "-" : p.fixVariabel) + T(`H${r}`, 2, zu ? "-" : p.kostenSparen) + T(`I${r}`, 2, zu ? "-" : z.jr ? "Jahr" : "Monat") +
       T(`J${r}`, 0, p.konto || "") + T(`K${r}`, 0, p.verursacher || "") + (z.notiz ? T(`L${r}`, 0, z.notiz) : "") +
+      (gehoert ? T(`M${r}`, 0, gehoert.name) : "") +
       `</row>`;
   });
   const letzte = Math.max(2, zeilen.length + 1);
-  if (!zeilen.length) xml = `<row r="2" spans="1:12"></row>`;
+  if (!zeilen.length) xml = `<row r="2" spans="1:13"></row>`;
 
   const blatt = async (pfad, fn) => zip.file(pfad, fn(await zip.file(pfad).async("string")));
   await blatt("xl/worksheets/sheet2.xml", (s) => s
     .replace("</row></sheetData>", "</row>" + xml + "</sheetData>")
-    .replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:L${letzte}"/>`)
+    .replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:M${letzte}"/>`)
     .replace(/<conditionalFormatting sqref="[^"]*">/g, `<conditionalFormatting sqref="H2:H${letzte}">`));
-  await blatt("xl/tables/table2.xml", (s) => s.replace(/ref="A1:L\d+"/g, `ref="A1:L${letzte}"`));
+  await blatt("xl/tables/table2.xml", (s) => s.replace(/ref="A1:M\d+"/g, `ref="A1:M${letzte}"`));
+  await blatt("xl/worksheets/sheet5.xml", (s) => s.replace("<sheetData/>", `<sheetData>${vermoegenBlatt(d, { T, N, F })}</sheetData>`));
   // Kontenkalender: Hauptkonto und Startbestand (abgeglichen oder automatisch berechnet)
   const konto = hauptkonto(d), start = kalender(konto, new Date().getFullYear(), d).start;
   await blatt("xl/worksheets/sheet3.xml", (s) => s

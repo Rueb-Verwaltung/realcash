@@ -125,6 +125,22 @@ function kalenderAnsicht(k, ansicht) {
   return { ...k, ansicht, tage, start, tief, tiefTag, ende: tage[tage.length - 1].saldo - start };
 }
 
+// Mindestbestand heute: so viel muss heute (nach den heutigen Buchungen) da sein, damit der
+// gewählte Bestand in den nächsten 12 Monaten nie unter 0 € fällt. Rechnet über den Jahreswechsel.
+function mindestbestand(konto, ansicht = "gesamt", d = S.daten) {
+  const h = heute(), j = h.getFullYear();
+  const wert = (t) => (ansicht === "nur" ? t.topfRoh : ansicht === "ohne" ? t.saldoRoh - t.topfRoh : t.saldoRoh);
+  const k1 = kalender(konto, j, d), k2 = kalender(konto, j + 1, d);
+  const ende1 = wert(k1.tage[k1.tage.length - 1]);
+  const serie = [...k1.tage.map((t) => ({ datum: t.datum, roh: wert(t) })), ...k2.tage.map((t) => ({ datum: t.datum, roh: ende1 + wert(t) }))];
+  const i = serie.findIndex((t) => t.datum.getTime() === h.getTime());
+  if (i < 0) return null;
+  let min = Infinity, kritisch = null;
+  for (let n = i; n <= Math.min(i + 365, serie.length - 1); n++) if (serie[n].roh < min - 1e-9) { min = serie[n].roh; kritisch = serie[n].datum; }
+  return { betrag: Math.max(0, serie[i].roh - min), kritisch: serie[i].roh - min > 0.005 ? kritisch : null };
+}
+const langDatum = (dt) => dt.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+
 // Kontenkalender: Tagessalden eines Kontos + benötigter Sockelbetrag
 function kalender(konto, jahr, d = S.daten) {
   const b = buchungen(jahr, d).filter((x) => x.konto === konto);
@@ -526,8 +542,8 @@ function status(t, istFehler = false) {
 }
 function standardStatus() {
   if (!S.daten) return DEMO ? "Demo-Modus · Beispieldaten" : "";
-  const s = sollHeute(hauptkonto());
-  return (DEMO ? "Demo · " : "") + (s ? `Soll heute ${kurzKonto(hauptkonto())}: ${eur0(s.saldo)}` : "");
+  const m = mindestbestand(hauptkonto());
+  return (DEMO ? "Demo · " : "") + (m ? `Heute mind. auf ${kurzKonto(hauptkonto())}: ${eur0(m.betrag)}` : "");
 }
 
 // Sollbestand: Kontostand, den der Plan für heute erwartet (nach allen heutigen Buchungen)
@@ -591,10 +607,11 @@ function viewUebersicht() {
   ${DEMO ? `<div class="hinweis-box">Demo-Modus mit Beispieldaten.</div>` : ""}
   ${soll ? `<a class="karte soll" href="#kalender" aria-label="Sollbestand heute, zum Kalender">
     <div class="hero-zeile">
-      <div class="hero-label">Sollbestand heute · ${esc(kurzKonto(konto))}</div>
+      <div class="hero-label">Heute mindestens auf ${esc(kurzKonto(konto))}</div>
       <span class="soll-datum num">${h.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span>
     </div>
-    <div class="soll-wert num ${soll.saldo < 0 ? "neg" : ""}">${eur(soll.saldo)}</div>
+    <div class="soll-wert num">${eur(mindestbestand(konto)?.betrag ?? 0)}</div>
+    <div class="soll-next num"><span>Laut Plan heute</span><b class="${soll.saldo < 0 ? "neg" : ""}">${eur0(soll.saldo)}</b></div>
     ${nb ? `<div class="soll-next num">
       <span>Nächste Buchung am ${datumText(nb.datum)}.</span>
       <b class="${nbSumme > 0 ? "pos" : ""}">${nbSumme >= 0 ? "+" : "−"}${eur0(Math.abs(nbSumme))}</b>
@@ -749,17 +766,20 @@ function viewKalender() {
   const ansicht = LS.get("kalAnsicht", "gesamt");
   const k = kalenderAnsicht(k0, ansicht);
   const heuteWert = k.tage.find((t) => t.datum.getTime() === heute().getTime())?.saldo;
+  const istJetzt = j === new Date().getFullYear();
+  const mind = istJetzt ? mindestbestand(konto, k.ansicht) : null;
   const titel = { gesamt: "Kontostand", ohne: "Bestand ohne Jahresausgaben", nur: "Rücklage Jahresausgaben" }[k.ansicht];
   const monate = MONATE.map((name, m) => {
     const tage = k.tage.filter((t) => t.datum.getMonth() === m);
     const rein = tage.reduce((s, t) => s + t.rein, 0), raus = tage.reduce((s, t) => s + t.raus, 0);
     const tief = Math.min(...tage.map((t) => t.saldo));
-    const mitB = tage.filter((t) => t.posten.length);
-    return `<details class="monat">
+    const istHeute = (t) => t.datum.getTime() === heute().getTime();
+    const mitB = tage.filter((t) => t.posten.length || istHeute(t));
+    return `<details class="monat" ${istJetzt && m === heute().getMonth() ? "open" : ""}>
       <summary><span class="monat-name">${name}</span><span class="num ${tief < 0 ? "neg" : ""}">Ende ${eur0(tage[tage.length - 1].saldo)}</span>
         <span class="monat-zahlen num"><span>+${eur0(rein)}</span><span>−${eur0(raus)}</span><span>Tiefststand ${eur0(tief)}</span></span></summary>
-      ${mitB.map((t) => `<div class="tag-gruppe">
-        <div class="tag-kopf num"><span>${t.datum.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span><span class="${t.saldo < 0 ? "neg" : ""}">Stand ${eur(t.saldo)}</span></div>
+      ${mitB.map((t) => `<div class="tag-gruppe ${istHeute(t) ? "ist-heute" : ""}">
+        <div class="tag-kopf num"><span>${istHeute(t) ? "<b>Heute</b> · " : ""}${t.datum.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span><span class="${t.saldo < 0 ? "neg" : ""}">Stand ${eur(t.saldo)}</span></div>
         ${t.posten.map((x) => `<div class="buchung"><span>${esc(x.p.bezeichnung)}</span><span class="num ${x.betrag > 0 ? "pos" : ""}">${x.betrag > 0 ? "+" : "−"}${eur(Math.abs(x.betrag))}</span></div>`).join("")}
       </div>`).join("")}
     </details>`;
@@ -771,7 +791,25 @@ function viewKalender() {
     <select class="klein" id="kal-jahr" aria-label="Jahr">${jahre}</select>
   </div>
   <div class="segment ansicht" role="group" aria-label="Darstellung des Bestands">${ANSICHTEN.map(([w, t]) => `<button data-ansicht="${w}" aria-pressed="${k.ansicht === w}">${t}</button>`).join("")}</div>
-  <section class="karte">
+  ${istJetzt && mind ? `<section class="karte heute-karte">
+    <div class="hero-zeile">
+      <div class="hero-label">${{ gesamt: "Heute mindestens auf dem Konto", nur: "Heute mindestens in der Rücklage", ohne: "Heute mindestens frei verfügbar" }[k.ansicht]}</div>
+      <span class="soll-datum num">${heute().toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span>
+    </div>
+    <div class="hero-wert num">${eur(mind.betrag)}</div>
+    <div class="hero-sub">${mind.kritisch
+      ? `Damit ${k.ansicht === "gesamt" ? esc(kurzKonto(konto)) : "dieser Bestand"} in den nächsten 12 Monaten nie unter 0 € fällt – engster Tag: <b>${langDatum(mind.kritisch)}</b>.`
+      : "In den nächsten 12 Monaten kommt mehr herein als hinausgeht – es muss nichts vorgehalten werden."}</div>
+    <div class="heute-vergleich num">
+      <div><span>Laut Plan heute</span><b class="${(heuteWert ?? 0) < 0 ? "neg" : ""}">${eur0(heuteWert ?? 0)}</b></div>
+      <div><span>Puffer zum Minimum</span><b class="${(heuteWert ?? 0) - mind.betrag < -0.5 ? "neg" : "pos"}">${(heuteWert ?? 0) - mind.betrag >= 0 ? "+" : "−"}${eur0(Math.abs((heuteWert ?? 0) - mind.betrag))}</b></div>
+    </div>
+    ${k.ansicht === "gesamt" ? `<p class="hinweis" style="margin:10px 0 0">Vergleicht den Mindestwert mit dem Kontostand in eurer Banking-App: Liegt der darüber, ist alles gedeckt.</p>
+    <div class="abgleich"><span class="hinweis">${k.manuell ? "Plan basiert auf eurem abgeglichenen Kontostand." : "Plan basiert auf dem nötigen Startbestand."}</span><button class="mini-btn primaer" data-abgleich>Mit echtem Kontostand abgleichen</button></div>
+    ${k.manuell ? `<button class="mini-btn" data-auto-start style="margin-top:8px">Wieder automatisch berechnen</button>` : ""}` : ""}
+  </section>` : ""}
+  <section class="karte ${istJetzt ? "jahr-karte" : ""}">
+    ${istJetzt ? `<h2>Jahr ${j}</h2>` : ""}
     ${k.ansicht === "gesamt" ? `
     <div class="hero-label">${k.manuell ? "Eingetragener Anfangsbestand" : "Nötiger Startbestand"} am 01.01.${j}</div>
     <div class="hero-wert num">${eur(k.start)}</div>
@@ -790,11 +828,7 @@ function viewKalender() {
       ? `<span class="neg">Fällt am ${datumText(k.tiefTag)}. auf ${eur(k.tief)}:</span> Hier wird auf die Rücklage zugegriffen.`
       : `Tiefster Stand: ${eur(k.tief)} am ${datumText(k.tiefTag)}.`}</div>`}
     <div class="hero-sub num" style="margin-top:4px">Stand Jahresende: ${eur(k.tage[k.tage.length - 1].saldo)} (${k.ende >= 0 ? "+" : "−"}${eur(Math.abs(k.ende))} im Jahr)</div>
-    ${j === new Date().getFullYear() ? `<div class="abgleich">
-      <div class="num"><span class="hinweis">Laut Plan heute</span><br><b>${eur(heuteWert ?? 0)}</b></div>
-      ${k.ansicht === "gesamt" ? `<button class="mini-btn primaer" data-abgleich>Mit echtem Kontostand abgleichen</button>` : ""}
-    </div>` : ""}
-    ${k.manuell && k.ansicht === "gesamt" ? `<button class="mini-btn" data-auto-start style="margin-top:8px">Wieder automatisch berechnen</button>` : ""}
+    ${!istJetzt && k.manuell && k.ansicht === "gesamt" ? `<button class="mini-btn" data-auto-start style="margin-top:8px">Wieder automatisch berechnen</button>` : ""}
   </section>
   <section class="karte">
     <h2>${titel} ${j}</h2>
@@ -825,6 +859,14 @@ function linienDiagramm(k) {
     <line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--text-2)" stroke-width="1"/>
     ${monatsStarts.filter((_, m) => m % 2 === 0).map((i) => `<text x="${x(i) + 2}" y="${H - 6}">${MON_KURZ[k.tage[i].datum.getMonth()]}</text>`).join("")}
     <path d="${pfad}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+    ${(() => { // Markierung "heute"
+      const hi2 = k.tage.findIndex((t) => t.datum.getTime() === heute().getTime());
+      if (hi2 < 0) return "";
+      const tx = x(hi2), ty = y(werte[hi2]);
+      return `<line x1="${tx}" x2="${tx}" y1="${T}" y2="${H - B}" stroke="var(--text)" stroke-width="1" stroke-dasharray="3 3"/>
+        <circle cx="${tx}" cy="${ty}" r="5" fill="var(--text)" stroke="var(--surface)" stroke-width="2"/>
+        <text x="${tx > W - 70 ? tx - 6 : tx + 6}" y="${T + 10}" text-anchor="${tx > W - 70 ? "end" : "start"}" style="fill:var(--text);font-weight:600">Heute ${kurzEuro(werte[hi2])}</text>`;
+    })()}
     <circle cx="${x(minI)}" cy="${y(werte[minI])}" r="4.5" fill="var(--series-1)" stroke="var(--surface)" stroke-width="2"/>
     <text x="${Math.min(x(minI) + 8, W - 90)}" y="${Math.max(y(werte[minI]) - 8, T + 10)}" style="fill:var(--text)">Tief ${kurzEuro(werte[minI])}</text>
     <line id="linie-x" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
@@ -1158,7 +1200,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.7</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.8</p>
     </div>
   </form>`;
   const f = $("#eform");

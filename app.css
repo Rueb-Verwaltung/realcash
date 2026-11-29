@@ -348,3 +348,15 @@ a.karte.soll { background: linear-gradient(135deg, var(--accent-soft), var(--sur
 .leerstart p { color: var(--text-2); }
 .typ-knopf { display: flex; align-items: center; gap: 12px; text-align: left; }
 .klein-text { font-size: 14px !important; flex: 1 !important; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Kalender: heute auf einen Blick ---------- */
+.heute-karte { background: linear-gradient(135deg, var(--accent-soft), var(--surface) 70%); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.heute-vergleich { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.heute-vergleich div { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+.heute-vergleich span { display: block; font-size: 11px; color: var(--text-2); }
+.heute-vergleich b { font-size: 17px; }
+.heute-vergleich b.pos { color: var(--pos); }
+.heute-vergleich b.neg { color: var(--neg); }
+.heute-karte .abgleich { flex-wrap: wrap; }
+.tag-gruppe.ist-heute { background: var(--accent-soft); border-radius: 8px; padding: 0 8px 4px; margin-left: -8px; margin-right: -8px; }
+.jahr-karte .hero-wert { font-size: 24px; margin-bottom: 2px; }

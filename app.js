@@ -129,6 +129,148 @@ function kalender(konto, jahr, d = S.daten) {
   return { tage, sockel, minTag, start, manuell: typeof manuell === "number", tief, tiefTag, ende: saldo };
 }
 
+/* ---------- Empfehlungen (werden nur lokal aus den Plandaten berechnet) ---------- */
+const planJahr = () => { const h = new Date(); return h.getMonth() === 11 ? h.getFullYear() + 1 : h.getFullYear(); };
+const hauptkonto = (d = S.daten) => d.einstellungen.kalenderKonto || d.listen.konten[0];
+const istAb = (p) => p.richtung === "Abgang";
+const hat = (p, re) => re.test(`${p.bezeichnung} ${p.notiz || ""}`);
+const RE_ABO = /netflix|spotify|prime|disney|dazn|sky\b|microsoft 365|office 365|cookidoo|icloud|google one|youtube|audible|antivirus|fitness|lavita|\babo\b|-abo|streaming|zeitschrift|zeitung/i;
+const RE_KREDIT = /kredit|darlehen|bauspar|tilgung|hypothek|finanzierung/i;
+const RE_MEHRJAHR = /alle\s*(zwei|drei|vier|fünf|2|3|4|5)\s*(geraden?|ungeraden?)?\s*jahre/i;
+const ZAHLWORT = { zwei: 2, drei: 3, vier: 4, "fünf": 5 };
+
+function empfehlungen(d = S.daten) {
+  const u = uebersicht(d), out = [];
+  const add = (e) => out.push(e);
+  const konto = hauptkonto(d), jahr = planJahr();
+  const k = kalender(konto, jahr, d);
+
+  // 1) Liquidität des Hauptkontos
+  if (k.manuell && k.tief < 0) {
+    add({ id: "minus", stufe: "wichtig", titel: `Konto rutscht am ${datumText(k.tiefTag)} ins Minus`,
+      text: `Mit dem eingetragenen Anfangsbestand fällt ${kurzKonto(konto)} auf ${eur(k.tief)}. Nötig wären ${eur(k.sockel)} am 01.01.${jahr}.`,
+      schluessel: Math.round(k.tief), aktionen: [["kalender", "", "Kalender ansehen"]] });
+  } else if (!k.manuell && k.sockel > 0) {
+    const tag = k.tage.find((t) => t.datum.getTime() === k.minTag?.getTime());
+    const gross = (tag?.posten || []).filter((x) => x.betrag < 0).sort((a, b) => a.betrag - b.betrag).slice(0, 2).map((x) => x.p.bezeichnung);
+    const ziel = d.einstellungen.ruecklagenZiel || 0;
+    add({ id: "startbestand", stufe: ziel && ziel < k.sockel ? "wichtig" : "info",
+      titel: `${eur0(k.sockel)} Startbestand am 01.01. einplanen`,
+      text: `Damit ${kurzKonto(konto)} nie unter 0 € fällt. Der Tiefpunkt liegt am ${datumText(k.minTag)}${gross.length ? ` (u. a. ${gross.join(", ")})` : ""}.` +
+        (ziel && ziel < k.sockel ? ` Euer Rücklagen-Ziel von ${eur0(ziel)} liegt ${eur0(k.sockel - ziel)} darunter.` : "") +
+        ` Tipp: Im Kalender könnt ihr euren echten Kontostand eintragen – dann rechnet die App mit dem tatsächlichen Geld.`,
+      schluessel: Math.round(k.sockel), aktionen: [["kalender", "", "Kontostand abgleichen"]] });
+  }
+
+  // 2) Wenig Luft im Monat → größte variable Kosten als Hebel
+  const quote = u.zug ? u.rc / u.zug : 0;
+  if (u.zug && quote < 0.05) {
+    const hebel = d.posten.filter((p) => istAb(p) && p.fixVariabel === "variabel" && p.kostenSparen === "Kosten" && monatswert(p, d) > 0)
+      .sort((a, b) => monatswert(b, d) - monatswert(a, d)).slice(0, 4);
+    add({ id: "luft", stufe: u.rc < 0 ? "wichtig" : "tipp",
+      titel: u.rc < 0 ? `Plan geht nicht auf: ${eur(u.rc)} pro Monat` : `Wenig Luft: nur ${eur(u.rc)} pro Monat frei`,
+      text: `Das sind ${PROZ.format(quote)} der Einnahmen. Als Faustregel gelten 5–10 % freier Puffer für Unvorhergesehenes. Die größten variablen Kosten sind die stärksten Hebel:`,
+      liste: hebel.map((p) => [p.bezeichnung, `${eur(monatswert(p, d))} / Monat`, p.id]),
+      schluessel: Math.round(u.rc), aktionen: [] });
+  }
+
+  // 3) Kosten, die nur alle paar Jahre anfallen, aber jährlich voll eingeplant sind
+  const mehr = d.posten.filter((p) => istAb(p) && p.rhythmus === "jährlich" && intervall(p) === 1 && p.betrag > 0 && hat(p, RE_MEHRJAHR));
+  if (mehr.length) {
+    const n = (p) => { const m = `${p.bezeichnung} ${p.notiz || ""}`.match(RE_MEHRJAHR); return ZAHLWORT[m[1].toLowerCase()] || Number(m[1]); };
+    const ersparnis = mehr.reduce((s, p) => s + p.betrag / 12 - p.betrag / 12 / n(p), 0);
+    add({ id: "mehrjahr", stufe: "tipp", wirkung: ersparnis,
+      titel: `${mehr.length} Kosten fallen nur alle paar Jahre an`,
+      text: `Sie sind jedes Jahr voll eingeplant. Mit der Wiederholung „alle 2/3 Jahre“ würde euer Real Cash um ${eur(ersparnis)} pro Monat steigen – der Kalender zeigt sie dann nur im richtigen Jahr. Wollt ihr den Puffer bewusst behalten, blendet diesen Hinweis einfach aus.`,
+      liste: mehr.map((p) => [p.bezeichnung, `${eur0(p.betrag)} alle ${n(p)} J.`, p.id]),
+      schluessel: Math.round(ersparnis), aktionen: [] });
+  }
+
+  // 4) Steuern auf Mieteinnahmen
+  const miete = d.posten.filter((p) => p.richtung === "Zugang" && /miete|pacht/i.test(p.bezeichnung) && p.betrag > 0);
+  const steuer = d.posten.filter((p) => istAb(p) && /\b(est|einkommensteuer|finanzamt|steuernachzahlung)\b/i.test(p.bezeichnung));
+  if (miete.length && !steuer.some((p) => p.betrag > 0)) {
+    const jm = miete.reduce((s, p) => s + jahreswert(p, d), 0);
+    add({ id: "steuer", stufe: "tipp", titel: "Keine Steuer auf Mieteinnahmen eingeplant",
+      text: `Ihr plant ${eur0(jm)} Mieteinnahmen im Jahr, aber keine Einkommensteuer-Vorauszahlungen oder Rücklage für eine Nachzahlung. Ein Betrag – z. B. aus dem letzten Steuerbescheid – schützt vor Überraschungen.`,
+      liste: steuer.map((p) => [p.bezeichnung + (p.rhythmus === "jährlich" ? ` (${String(p.tag).padStart(2, "0")}.${String(p.monat).padStart(2, "0")}.)` : ""), "0 €", p.id]),
+      schluessel: Math.round(jm), aktionen: [] });
+  }
+
+  // 5) Abos & Mitgliedschaften
+  const abos = d.posten.filter((p) => istAb(p) && p.betrag > 0 && hat(p, RE_ABO));
+  if (abos.length >= 2) {
+    const sum = abos.reduce((s, p) => s + monatswert(p, d), 0);
+    add({ id: "abos", stufe: "info", titel: `Abos & Mitgliedschaften: ${eur0(sum * 12)} im Jahr`,
+      text: "Einmal im Jahr durchgehen lohnt sich: Was wird noch genutzt, was lässt sich teilen oder günstiger jährlich zahlen?",
+      liste: abos.sort((a, b) => monatswert(b, d) - monatswert(a, d)).map((p) => [p.bezeichnung, `${eur(monatswert(p, d))} / Monat`, p.id]),
+      schluessel: Math.round(sum), aktionen: [] });
+  }
+
+  // 6) Kreditlast
+  const kred = d.posten.filter((p) => istAb(p) && hat(p, RE_KREDIT)).reduce((s, p) => s + monatswert(p, d), 0);
+  if (u.zug && kred / u.zug > 0.35) {
+    add({ id: "kredite", stufe: "info", titel: `${PROZ.format(kred / u.zug)} der Einnahmen gehen in Kredite & Bausparen`,
+      text: `Das sind ${eur(kred)} pro Monat. Faustregel: Ab etwa 35–40 % wird es eng, wenn Einnahmen wegfallen. Bei Zinsbindungsende oder Sondertilgungsrechten lohnt ein Vergleich.`,
+      schluessel: Math.round(kred), aktionen: [["filter", "kredit", "Kredite anzeigen"]] });
+  }
+
+  // 7) Ein Einkommen trägt fast alles
+  const groesstes = d.posten.filter((p) => p.richtung === "Zugang").sort((a, b) => monatswert(b, d) - monatswert(a, d))[0];
+  if (groesstes && u.zug && monatswert(groesstes, d) / u.zug > 0.5 && kred > 0) {
+    add({ id: "absicherung", stufe: "tipp", titel: "Ein Einkommen trägt den Großteil",
+      text: `„${groesstes.bezeichnung}“ macht ${PROZ.format(monatswert(groesstes, d) / u.zug)} der Einnahmen aus. Bei laufenden Krediten lohnt es sich zu prüfen, ob Berufsunfähigkeit und Todesfall ausreichend abgesichert sind.`,
+      schluessel: Math.round(monatswert(groesstes, d)), aktionen: [] });
+  }
+
+  // 8) Platzhalter mit 0 €
+  const null0 = d.posten.filter((p) => p.richtung !== "Übertrag" && !p.betrag);
+  if (null0.length) {
+    add({ id: "null", stufe: "info", titel: `${null0.length} Posten stehen auf 0 €`,
+      text: "Sie zählen aktuell nicht mit. Passt das noch – oder fehlt ein Betrag?",
+      liste: null0.map((p) => [p.bezeichnung, p.rhythmus === "jährlich" ? `${String(p.tag).padStart(2, "0")}.${String(p.monat).padStart(2, "0")}.` : "monatlich", p.id]),
+      schluessel: null0.length, aktionen: [] });
+  }
+
+  // 9) Positives Feedback
+  if (u.zug && u.sparen / u.zug >= 0.2) {
+    add({ id: "sparquote", stufe: "gut", titel: `Starke Sparquote: ${PROZ.format(u.sparen / u.zug)}`,
+      text: `${eur(u.sparen)} pro Monat fließen in Vermögensaufbau. Viele Ratgeber empfehlen mindestens 10–20 %.`,
+      schluessel: Math.round(u.sparen / u.zug * 100), aktionen: [] });
+  }
+
+  const rang = { wichtig: 0, tipp: 1, info: 2, gut: 3 };
+  const aus = d.einstellungen.ausgeblendet || {};
+  return out
+    .map((e) => ({ ...e, aus: aus[e.id] === String(e.schluessel) }))
+    .sort((a, b) => rang[a.stufe] - rang[b.stufe] || (b.wirkung || 0) - (a.wirkung || 0));
+}
+
+const STUFE = {
+  wichtig: ["Wichtig", "M12 2 1 21h22L12 2Zm1 15h-2v2h2v-2Zm0-7h-2v5h2v-5Z"],
+  tipp: ["Tipp", "M9 21h6v-1H9v1Zm3-19a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"],
+  info: ["Info", "M11 7h2v2h-2V7Zm0 4h2v6h-2v-6Zm1-9a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"],
+  gut: ["Gut", "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"],
+};
+function empfehlungHtml(e, offen = false) {
+  const [label, pfad] = STUFE[e.stufe];
+  return `<details class="empf stufe-${e.stufe}" ${offen ? "open" : ""}>
+    <summary>
+      <span class="empf-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${pfad}"/></svg></span>
+      <span class="empf-kopf"><span class="empf-titel">${esc(e.titel)}</span>
+        <span class="empf-meta"><span class="stufe">${label}</span>${e.wirkung ? `<span class="num">+${eur(e.wirkung)} / Monat möglich</span>` : ""}</span></span>
+    </summary>
+    <div class="empf-body">
+      <p>${esc(e.text)}</p>
+      ${e.liste?.length ? `<ul class="empf-liste">${e.liste.map(([n, w, id]) => `<li><button class="link-zeile" data-edit="${id}"><span>${esc(n)}</span><span class="num">${esc(w)}</span></button></li>`).join("")}</ul>` : ""}
+      <div class="empf-aktionen">
+        ${(e.aktionen || []).map(([typ, wert, text]) => `<button class="mini-btn primaer" data-aktion="${typ}" data-wert="${esc(wert)}">${esc(text)}</button>`).join("")}
+        <button class="mini-btn" data-ausblenden="${e.id}" data-schluessel="${esc(e.schluessel)}">${e.aus ? "Wieder einblenden" : "Ausblenden"}</button>
+      </div>
+    </div>
+  </details>`;
+}
+
 /* ---------- Demo-Daten (fiktiv) ---------- */
 function demoDaten() {
   const P = (richtung, bezeichnung, betrag, extra = {}) => ({
@@ -351,68 +493,91 @@ function render() {
 }
 
 function viewUebersicht() {
-  const u = uebersicht();
-  const z = S.daten.einstellungen.ruecklagenZiel || 0;
-  const konto = S.daten.einstellungen.kalenderKonto || S.daten.listen.konten[0];
-  const k = kalender(konto, new Date().getFullYear());
-  const rcKlasse = u.rc < 0 ? "neg" : "";
+  const d = S.daten, u = uebersicht();
+  const konto = hauptkonto(), jahr = planJahr(), k = kalender(konto, jahr);
+  const quote = u.zug ? u.rc / u.zug : 0;
+  const ampel = u.rc < 0 ? ["wichtig", "Plan geht nicht auf"] : quote < 0.05 ? ["tipp", "Knapp kalkuliert"] : ["gut", "Solide"];
+  const emp = empfehlungen().filter((e) => !e.aus);
+  const top = emp.filter((e) => e.stufe !== "gut").slice(0, 3);
+  // Liquidität: Plan-Kontostand heute und nächster Tiefpunkt
+  const h = heute();
+  const abHeute = k.tage.filter((t) => t.datum >= h);
+  const heuteTag = k.tage.find((t) => t.datum.getTime() === h.getTime());
+  const tiefNext = abHeute.reduce((m, t) => (!m || t.saldo < m.saldo ? t : m), null);
   // nächste Zahlungen (30 Tage)
-  const h = heute(), bis = new Date(h); bis.setDate(bis.getDate() + 30);
+  const bis = new Date(h); bis.setDate(bis.getDate() + 30);
   const next = [...buchungen(h.getFullYear()), ...buchungen(h.getFullYear() + 1)]
-    .filter((b) => b.datum >= h && b.datum <= bis && b.p.richtung !== "Übertrag" && Math.abs(b.betrag) >= 0.01)
-    .slice(0, 12);
+    .filter((b) => b.datum >= h && b.datum <= bis && b.p.richtung !== "Übertrag" && Math.abs(b.betrag) >= 0.01);
+  const nextSum = next.reduce((s, b) => s + (b.konto === konto ? b.betrag : 0), 0);
   return `
-  ${DEMO ? `<div class="hinweis-box">Demo-Modus mit Beispieldaten. Nach der Einrichtung der Microsoft-Anmeldung erscheinen hier eure echten Daten aus OneDrive.</div>` : ""}
-  <section class="karte">
-    <div class="hero-label">Real Cash – freie Liquidität pro Monat</div>
-    <div class="hero-wert num ${rcKlasse}">${eur(u.rc)}</div>
-    <div class="hero-sub num">${eur(u.rc * 12)} im Jahr</div>
+  ${DEMO ? `<div class="hinweis-box">Demo-Modus mit Beispieldaten.</div>` : ""}
+  <section class="karte hero">
+    <div class="hero-zeile">
+      <div class="hero-label">Real Cash pro Monat</div>
+      <span class="ampel stufe-${ampel[0]}">${ampel[1]}</span>
+    </div>
+    <div class="hero-wert num ${u.rc < 0 ? "neg" : ""}">${eur(u.rc)}</div>
+    <div class="hero-sub num">${eur0(u.rc * 12)} im Jahr · ${PROZ.format(quote)} der Einnahmen</div>
+    <div class="mini-kpis num">
+      <div><span>Einnahmen</span><b>${eur0(u.zug)}</b></div>
+      <div><span>Ausgaben</span><b>${eur0(u.kosten)}</b></div>
+      <div><span>Sparen</span><b>${eur0(u.sparen)}</b></div>
+    </div>
+    <details class="rechnung-auf">
+      <summary>Rechnung im Detail</summary>
+      <table class="rechnung num">
+        <thead><tr><th></th><th>Monat</th><th>Jahr</th></tr></thead>
+        <tbody>
+          <tr><td>Zugänge</td><td>${eur(u.zug)}</td><td>${eur0(u.zug * 12)}</td></tr>
+          <tr><td>− Abgänge fix</td><td>${eur(-u.fix)}</td><td>${eur0(-u.fix * 12)}</td></tr>
+          <tr class="summe"><td>= Real Cash variabel</td><td>${eur(u.rcVar)}</td><td>${eur0(u.rcVar * 12)}</td></tr>
+          <tr><td>− Abgänge variabel</td><td>${eur(-u.vari)}</td><td>${eur0(-u.vari * 12)}</td></tr>
+          ${u.ohne ? `<tr><td>− ohne Zuordnung</td><td>${eur(-u.ohne)}</td><td>${eur0(-u.ohne * 12)}</td></tr>` : ""}
+          <tr class="summe"><td>= Real Cash</td><td>${eur(u.rc)}</td><td>${eur0(u.rc * 12)}</td></tr>
+        </tbody>
+      </table>
+      <p class="hinweis">Ausgaben ohne Sparen. Jahreskosten (${eur0(u.jahrM * 12)}) sind auf den Monat umgelegt: ${eur(u.jahrM)} / Monat.</p>
+    </details>
   </section>
+
+  ${top.length ? `<section class="karte">
+    <div class="karte-kopf"><h2>Empfehlungen</h2><a class="mehr" href="#auswertung">Alle ${emp.length}</a></div>
+    ${top.map((e) => empfehlungHtml(e)).join("")}
+  </section>` : ""}
+
+  <a class="karte liquiditaet" href="#kalender">
+    <div class="karte-kopf"><h2>${esc(kurzKonto(konto))} · Liquidität ${jahr}</h2><span class="mehr">Kalender ›</span></div>
+    <div class="liq-raster num">
+      ${heuteTag ? `<div><span>Plan heute</span><b class="${heuteTag.saldo < 0 ? "neg" : ""}">${eur0(heuteTag.saldo)}</b></div>` : `<div><span>Startbestand 01.01.</span><b>${eur0(k.start)}</b></div>`}
+      ${tiefNext ? `<div><span>Nächster Tiefpunkt</span><b class="${tiefNext.saldo < 0 ? "neg" : ""}">${eur0(tiefNext.saldo)}</b><small>am ${datumText(tiefNext.datum)}</small></div>` : ""}
+      <div><span>${k.manuell ? "Anfangsbestand" : "Nötiger Start"}</span><b>${eur0(k.manuell ? k.start : k.sockel)}</b><small>${k.manuell ? "eingetragen" : "am 01.01."}</small></div>
+    </div>
+    ${miniVerlauf(k)}
+  </a>
+
   <section class="karte">
-    <h2>Rechnung</h2>
-    <table class="rechnung num">
-      <thead><tr><th></th><th>Monat</th><th>Jahr</th></tr></thead>
-      <tbody>
-        <tr><td>Zugänge</td><td>${eur(u.zug)}</td><td>${eur0(u.zug * 12)}</td></tr>
-        <tr><td>− Abgänge fix</td><td>${eur(-u.fix)}</td><td>${eur0(-u.fix * 12)}</td></tr>
-        <tr class="summe"><td>= Real Cash variabel</td><td>${eur(u.rcVar)}</td><td>${eur0(u.rcVar * 12)}</td></tr>
-        <tr><td>− Abgänge variabel</td><td>${eur(-u.vari)}</td><td>${eur0(-u.vari * 12)}</td></tr>
-        ${u.ohne ? `<tr><td>− Abgänge ohne Zuordnung</td><td>${eur(-u.ohne)}</td><td>${eur0(-u.ohne * 12)}</td></tr>` : ""}
-        <tr class="summe"><td>= Real Cash</td><td class="${rcKlasse}">${eur(u.rc)}</td><td class="${rcKlasse}">${eur0(u.rc * 12)}</td></tr>
-      </tbody>
-    </table>
-  </section>
-  <div class="raster">
-    <section class="karte">
-      <h2>Jahresausgaben</h2>
-      <div class="kpi-wert num">${eur0(u.jahrM * 12)}</div>
-      <div class="kpi-sub num">${eur(u.jahrM)} pro Monat zurücklegen</div>
-    </section>
-    <section class="karte">
-      <h2>Sparquote</h2>
-      <div class="kpi-wert num">${u.zug ? PROZ.format(u.sparen / u.zug) : "–"}</div>
-      <div class="kpi-sub num">${eur(u.sparen)} pro Monat</div>
-    </section>
-    <section class="karte">
-      <h2>Startbestand ${esc(kurzKonto(konto))}</h2>
-      <div class="kpi-wert num">${eur0(k.sockel)}</div>
-      <div class="kpi-sub">nötig am 01.01.${k.minTag ? `, sonst Minus am ${datumText(k.minTag)}` : ""}</div>
-    </section>
-    <section class="karte">
-      <h2>Rücklagen-Ziel</h2>
-      <div class="kpi-wert num">${eur0(z)}</div>
-      <div class="kpi-sub">${z && k.sockel ? (z >= k.sockel ? "deckt den Startbestand" : `${eur0(k.sockel - z)} unter dem Startbestand`) : "in den Einstellungen"}</div>
-    </section>
-  </div>
-  <section class="karte" style="margin-top:12px">
-    <h2>Nächste 30 Tage</h2>
-    ${next.length ? `<ul class="liste">${next.map((b) => `
+    <div class="karte-kopf"><h2>Nächste 30 Tage</h2><span class="mehr num">${nextSum >= 0 ? "+" : "−"}${eur0(Math.abs(nextSum))} auf ${esc(kurzKonto(konto))}</span></div>
+    ${next.length ? `<ul class="liste">${next.slice(0, S.alleNext ? 99 : 6).map((b) => `
       <li><button class="zeile" data-edit="${b.p.id}">
         <div class="datum-badge"><b>${b.datum.getDate()}.</b>${MON_KURZ[b.datum.getMonth()]}</div>
-        <div class="zeile-haupt"><div class="zeile-titel">${esc(b.p.bezeichnung)}</div><div class="zeile-sub">${esc(b.konto)}</div></div>
+        <div class="zeile-haupt"><div class="zeile-titel">${esc(b.p.bezeichnung)}</div><div class="zeile-sub">${esc(kurzKonto(b.konto))}</div></div>
         <div class="zeile-betrag"><div class="b1 num ${b.betrag > 0 ? "pos" : ""}">${b.betrag > 0 ? "+" : "−"}${eur(Math.abs(b.betrag))}</div></div>
-      </button></li>`).join("")}</ul>` : `<p class="leer">Keine Zahlungen in den nächsten 30 Tagen.</p>`}
+      </button></li>`).join("")}</ul>
+      ${next.length > 6 && !S.alleNext ? `<button class="mini-btn breit" data-alle-next>Alle ${next.length} anzeigen</button>` : ""}` : `<p class="leer">Keine Zahlungen in den nächsten 30 Tagen.</p>`}
   </section>`;
+}
+
+// kleiner Jahresverlauf ohne Achsen (Detail im Kalender)
+function miniVerlauf(k) {
+  const W = 320, H = 54, w = k.tage.map((t) => t.saldo);
+  const lo = Math.min(0, ...w), hi = Math.max(1, ...w);
+  const x = (i) => (i / (w.length - 1)) * W, y = (v) => 4 + (1 - (v - lo) / (hi - lo)) * (H - 8);
+  const heuteI = k.tage.findIndex((t) => t.datum.getTime() === heute().getTime());
+  return `<svg class="mini-verlauf" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)" stroke-width="1"/>
+    <path d="${w.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join("")}" fill="none" stroke="var(--series-1)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    ${heuteI >= 0 ? `<line x1="${x(heuteI)}" x2="${x(heuteI)}" y1="0" y2="${H}" stroke="var(--text-2)" stroke-width="1" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>` : ""}
+  </svg>`;
 }
 
 function kurzKonto(k) { return String(k || "").replace(/\s*(Gemeinschaftskonto|Monatsausgaben)$/i, ""); }
@@ -516,6 +681,11 @@ function viewKalender() {
       ? (k.tief < 0 ? `<span class="neg">Achtung: Kontostand fällt am ${datumText(k.tiefTag)} auf ${eur(k.tief)}.</span> Benötigt wären ${eur(k.sockel)}.` : `Tiefster Stand: ${eur(k.tief)} am ${datumText(k.tiefTag)}.`)
       : (k.minTag ? `Damit sinkt das Konto nie unter 0 € – tiefster Punkt am ${datumText(k.minTag)}.` : "Das Konto rutscht in diesem Jahr nie ins Minus.")}</div>
     <div class="hero-sub num" style="margin-top:4px">Saldo Jahresende: ${eur(k.tage[k.tage.length - 1].saldo)} (${k.ende >= 0 ? "+" : "−"}${eur(Math.abs(k.ende))} im Jahr)</div>
+    ${j === new Date().getFullYear() ? `<div class="abgleich">
+      <div class="num"><span class="hinweis">Laut Plan heute</span><br><b>${eur(k.tage.find((t) => t.datum.getTime() === heute().getTime())?.saldo ?? 0)}</b></div>
+      <button class="mini-btn primaer" data-abgleich>Mit echtem Kontostand abgleichen</button>
+    </div>` : ""}
+    ${k.manuell ? `<button class="mini-btn" data-auto-start style="margin-top:8px">Wieder automatisch berechnen</button>` : ""}
   </section>
   <section class="karte">
     <h2>Kontostand ${j}</h2>
@@ -576,7 +746,14 @@ function viewAuswertung() {
   // nach Verursacher
   const ver = {};
   for (const p of S.daten.posten) if (p.richtung === "Abgang") ver[p.verursacher || "–"] = (ver[p.verursacher || "–"] || 0) + monatswert(p);
+  const emp = empfehlungen(), sichtbar = emp.filter((e) => !e.aus), aus = emp.filter((e) => e.aus);
   return `
+  <section class="karte">
+    <h2>Empfehlungen</h2>
+    ${sichtbar.length ? sichtbar.map((e, i) => empfehlungHtml(e, i === 0)).join("") : `<p class="leer">Keine offenen Empfehlungen.</p>`}
+    ${aus.length ? `<details class="ausgeblendet"><summary>${aus.length} ausgeblendet</summary>${aus.map((e) => empfehlungHtml(e)).join("")}</details>` : ""}
+    <p class="hinweis" style="margin-top:10px">Berechnet direkt auf diesem Gerät aus euren Plandaten. Keine Anlage- oder Steuerberatung.</p>
+  </section>
   <div class="donut-raster">${blocks.map(([titel, basis, teile, sub]) => `
     <section class="karte">
       <h2>${titel}</h2>
@@ -632,7 +809,37 @@ function binde(main, tab) {
     $("#kal-jahr").addEventListener("change", (e) => { S.kalJahr = Number(e.target.value); render(); });
     const svg = $("#linie");
     if (svg) linienHover(svg, kalender(S.kalKonto, S.kalJahr));
+    $("[data-abgleich]", main)?.addEventListener("click", async () => {
+      const k = kalender(S.kalKonto, S.kalJahr);
+      const t = k.tage.find((x) => x.datum.getTime() === heute().getTime());
+      const ein = prompt(`Aktueller Kontostand von ${S.kalKonto} laut Banking-App (heute, nach allen heutigen Buchungen):`, "");
+      if (ein == null || !ein.trim()) return;
+      const ist = zahl(ein);
+      if (Number.isNaN(ist) || !t) { status("Betrag ungültig", true); return; }
+      const start = Math.round((ist - t.saldoRoh) * 100) / 100;
+      const konto = S.kalKonto;
+      await aendern((x) => { x.einstellungen.anfangsbestand = { ...(x.einstellungen.anfangsbestand || {}), [konto]: start }; }, "Abgeglichen");
+    });
+    $("[data-auto-start]", main)?.addEventListener("click", async () => {
+      const konto = S.kalKonto;
+      await aendern((x) => { const a = { ...(x.einstellungen.anfangsbestand || {}) }; delete a[konto]; x.einstellungen.anfangsbestand = a; }, "Automatisch");
+    });
   }
+  // Empfehlungen
+  $$("[data-ausblenden]", main).forEach((b) => b.addEventListener("click", async () => {
+    const id = b.dataset.ausblenden, key = b.dataset.schluessel;
+    await aendern((x) => {
+      const a = { ...(x.einstellungen.ausgeblendet || {}) };
+      if (a[id] === key) delete a[id]; else a[id] = key;
+      x.einstellungen.ausgeblendet = a;
+    }, "Gespeichert");
+  }));
+  $$("[data-aktion]", main).forEach((b) => b.addEventListener("click", () => {
+    const typ = b.dataset.aktion, wert = b.dataset.wert;
+    if (typ === "kalender") { S.kalKonto = hauptkonto(); location.hash = "#kalender"; }
+    if (typ === "filter") { S.filter = { text: wert, richtung: "alle", merkmal: "" }; LS.set("filter", S.filter); location.hash = "#posten"; }
+  }));
+  $("[data-alle-next]", main)?.addEventListener("click", () => { S.alleNext = true; render(); });
   $$("[data-tip]", main).forEach((el) => {
     const zeigen = (ev) => tip(el.dataset.tip, ev.clientX, ev.clientY);
     el.addEventListener("pointerenter", zeigen); el.addEventListener("pointermove", zeigen);
@@ -834,7 +1041,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.1</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.2</p>
     </div>
   </form>`;
   const f = $("#eform");

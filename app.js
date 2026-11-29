@@ -471,7 +471,30 @@ function status(t, istFehler = false) {
   const el = $("#status");
   el.textContent = t; el.classList.toggle("fehler", istFehler);
   clearTimeout(status.t);
-  if (!istFehler) status.t = setTimeout(() => { el.textContent = DEMO ? "Demo-Modus · Beispieldaten" : ""; }, 2500);
+  if (!istFehler) status.t = setTimeout(() => { el.textContent = standardStatus(); }, 2500);
+}
+function standardStatus() {
+  if (!S.daten) return DEMO ? "Demo-Modus · Beispieldaten" : "";
+  const s = sollHeute(hauptkonto());
+  return (DEMO ? "Demo · " : "") + (s ? `Soll heute ${kurzKonto(hauptkonto())}: ${eur0(s.saldo)}` : "");
+}
+
+// Sollbestand: Kontostand, den der Plan für heute erwartet (nach allen heutigen Buchungen)
+function sollHeute(konto, d = S.daten) {
+  const h = heute(), j = h.getFullYear();
+  const k = kalender(konto, j, d);
+  const i = k.tage.findIndex((t) => t.datum.getTime() === h.getTime());
+  if (i < 0) return null;
+  const rest = k.tage.slice(i + 1);
+  let naechste = rest.find((t) => t.posten.length);
+  let saldoDanach = naechste?.saldo;
+  if (!naechste) { // Jahreswechsel: erste Buchung im neuen Jahr
+    const k2 = kalender(konto, j + 1, d);
+    naechste = k2.tage.find((t) => t.posten.length);
+    if (naechste) saldoDanach = k.tage[k.tage.length - 1].saldo + (naechste.rein - naechste.raus);
+  }
+  const tief = rest.reduce((m, t) => (!m || t.saldo < m.saldo ? t : m), null);
+  return { saldo: k.tage[i].saldo, manuell: k.manuell, naechste, saldoDanach, tief, heuteTag: k.tage[i] };
 }
 function fehler(e) {
   console.error(e);
@@ -509,8 +532,26 @@ function viewUebersicht() {
   const next = [...buchungen(h.getFullYear()), ...buchungen(h.getFullYear() + 1)]
     .filter((b) => b.datum >= h && b.datum <= bis && b.p.richtung !== "Übertrag" && Math.abs(b.betrag) >= 0.01);
   const nextSum = next.reduce((s, b) => s + (b.konto === konto ? b.betrag : 0), 0);
+  const soll = sollHeute(konto);
+  const weitere = d.listen.konten.filter((x) => x !== konto).map((x) => [x, sollHeute(x)]).filter(([, v]) => v);
+  const nb = soll?.naechste;
+  const nbSumme = nb ? nb.rein - nb.raus : 0;
   return `
   ${DEMO ? `<div class="hinweis-box">Demo-Modus mit Beispieldaten.</div>` : ""}
+  ${soll ? `<a class="karte soll" href="#kalender" aria-label="Sollbestand heute, zum Kalender">
+    <div class="hero-zeile">
+      <div class="hero-label">Sollbestand heute · ${esc(kurzKonto(konto))}</div>
+      <span class="soll-datum num">${h.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span>
+    </div>
+    <div class="soll-wert num ${soll.saldo < 0 ? "neg" : ""}">${eur(soll.saldo)}</div>
+    ${nb ? `<div class="soll-next num">
+      <span>Nächste Buchung am ${datumText(nb.datum)}.</span>
+      <b class="${nbSumme > 0 ? "pos" : ""}">${nbSumme >= 0 ? "+" : "−"}${eur0(Math.abs(nbSumme))}</b>
+      <span>→ ${eur0(soll.saldoDanach)}</span>
+    </div>` : ""}
+    ${weitere.length ? `<div class="soll-weitere num">${weitere.map(([x, v]) => `<span>${esc(kurzKonto(x))} <b>${eur0(v.saldo)}</b></span>`).join("")}</div>` : ""}
+    <div class="soll-basis">${soll.manuell ? "Basis: euer abgeglichener Kontostand" : "Basis: nötiger Startbestand – im Kalender mit echtem Kontostand abgleichen ›"}</div>
+  </a>` : ""}
   <section class="karte hero">
     <div class="hero-zeile">
       <div class="hero-label">Real Cash pro Monat</div>
@@ -547,8 +588,7 @@ function viewUebersicht() {
 
   <a class="karte liquiditaet" href="#kalender">
     <div class="karte-kopf"><h2>${esc(kurzKonto(konto))} · Liquidität ${jahr}</h2><span class="mehr">Kalender ›</span></div>
-    <div class="liq-raster num">
-      ${heuteTag ? `<div><span>Plan heute</span><b class="${heuteTag.saldo < 0 ? "neg" : ""}">${eur0(heuteTag.saldo)}</b></div>` : `<div><span>Startbestand 01.01.</span><b>${eur0(k.start)}</b></div>`}
+    <div class="liq-raster zwei num">
       ${tiefNext ? `<div><span>Nächster Tiefpunkt</span><b class="${tiefNext.saldo < 0 ? "neg" : ""}">${eur0(tiefNext.saldo)}</b><small>am ${datumText(tiefNext.datum)}</small></div>` : ""}
       <div><span>${k.manuell ? "Anfangsbestand" : "Nötiger Start"}</span><b>${eur0(k.manuell ? k.start : k.sockel)}</b><small>${k.manuell ? "eingetragen" : "am 01.01."}</small></div>
     </div>
@@ -1041,7 +1081,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.2</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.3</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1154,6 +1194,7 @@ async function start() {
     await SPEICHER.laden();
     render();
     status(DEMO ? "Demo-Modus · Beispieldaten" : "Aktuell");
+    clearTimeout(status.t); status.t = setTimeout(() => { $("#status").textContent = standardStatus(); }, 1500);
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
     else if (e instanceof KeineDatei) zeigeKeineDatei();

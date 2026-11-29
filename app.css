@@ -297,3 +297,16 @@ details.empf > summary::-webkit-details-marker { display: none; }
 .ausgeblendet { margin-top: 8px; border-top: 1px solid var(--surface-2); padding-top: 6px; }
 .abgleich { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--surface-2); }
 .abgleich b { font-size: 17px; }
+
+/* ---------- Sollbestand heute ---------- */
+a.karte.soll { background: linear-gradient(135deg, var(--accent-soft), var(--surface) 70%); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.soll-datum { font-size: 12px; color: var(--text-2); }
+.soll-wert { font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; margin: 2px 0 8px; }
+.soll-next { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; color: var(--text-2); }
+.soll-next b { color: var(--text); font-size: 14px; }
+.soll-next b.pos { color: var(--pos); }
+.soll-weitere { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.soll-weitere span { font-size: 12px; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 3px 10px; }
+.soll-weitere b { color: var(--text); font-weight: 600; margin-left: 4px; }
+.soll-basis { font-size: 11px; color: var(--text-2); margin-top: 10px; }
+.liq-raster.zwei { grid-template-columns: repeat(2, 1fr); }

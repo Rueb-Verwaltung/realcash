@@ -4,22 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Real Cash</title>
-  <meta name="theme-color" content="#1757ac">
+  <script>
+    // Darstellung vor dem ersten Zeichnen setzen (Standard: dunkel)
+    (function () {
+      var t = "dunkel";
+      try { var v = localStorage.getItem("rc.design"); if (v) t = JSON.parse(v); } catch (e) {}
+      if (t === "dunkel") document.documentElement.setAttribute("data-theme", "dark");
+      else if (t === "hell") document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <meta name="theme-color" content="#111214">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Real Cash">
   <meta name="robots" content="noindex, nofollow">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
   <header class="kopf">
-    <div class="kopf-titel">
-      <h1>Real Cash</h1>
-      <span id="status" class="status" aria-live="polite"></span>
+    <div class="kopf-links">
+      <span class="logo" role="img" aria-label="Logo"></span>
+      <div class="kopf-titel">
+        <h1>Real Cash</h1>
+        <span id="status" class="status" aria-live="polite"></span>
+      </div>
     </div>
     <button id="btn-einstellungen" class="icon-btn" aria-label="Einstellungen">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm8.1-2.4.04-1.1-.04-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.5 3h-4l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.04 1.1.04 1.1-2 1.6 2 3.4 2.4-1c.6.4 1.2.8 1.9 1.1l.4 2.6h4l.4-2.6c.7-.3 1.3-.7 1.9-1.1l2.4 1 2-3.4-2-1.6Z"/></svg>
@@ -54,7 +66,7 @@
   <dialog id="dlg" class="blatt" aria-labelledby="dlg-titel"></dialog>
   <div id="tooltip" class="tooltip" role="status" hidden></div>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

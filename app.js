@@ -812,6 +812,10 @@ function einstellungen() {
   <form method="dialog" id="eform">
     <div class="blatt-kopf"><button type="button" class="text-btn" data-zu>Schließen</button><h2 id="dlg-titel">Einstellungen</h2><button type="submit" class="text-btn">Sichern</button></div>
     <div class="blatt-inhalt">
+      <div class="gruppen-titel">Darstellung</div>
+      <div class="feldgruppe">
+        <div class="seg-feld"><div class="segment" role="group" aria-label="Darstellung">${[["dunkel", "Dunkel"], ["hell", "Hell"], ["automatisch", "Wie System"]].map(([w, t]) => `<button type="button" data-design="${w}" aria-pressed="${LS.get("design", "dunkel") === w}">${t}</button>`).join("")}</div></div>
+      </div>
       <div class="gruppen-titel">Planung</div>
       <div class="feldgruppe">
         <div class="feld"><label for="e-ziel">Rücklagen-Ziel</label><input id="e-ziel" name="ziel" inputmode="decimal" value="${String(d.einstellungen.ruecklagenZiel || "").replace(".", ",")}"></div>
@@ -830,11 +834,16 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.1</p>
     </div>
   </form>`;
   const f = $("#eform");
   $("[data-zu]", f).addEventListener("click", () => dlg.close());
+  $$("[data-design]", f).forEach((b) => b.addEventListener("click", () => {
+    LS.set("design", b.dataset.design);
+    design();
+    $$("[data-design]", f).forEach((x) => x.setAttribute("aria-pressed", x === b));
+  }));
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(f);
@@ -879,6 +888,19 @@ function csv() {
   ].map(q).join(";"));
   return "﻿" + [k.map(q).join(";"), ...zeilen].join("\r\n");
 }
+
+/* ---------- Darstellung (pro Gerät, Standard: dunkel) ---------- */
+function design() {
+  const d = LS.get("design", "dunkel");
+  const root = document.documentElement;
+  if (d === "dunkel") root.setAttribute("data-theme", "dark");
+  else if (d === "hell") root.setAttribute("data-theme", "light");
+  else root.removeAttribute("data-theme");
+  const dunkel = d === "dunkel" || (d === "automatisch" && matchMedia("(prefers-color-scheme: dark)").matches);
+  $('meta[name="theme-color"]').setAttribute("content", dunkel ? "#111214" : "#f4f5f7");
+}
+design();
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", design);
 
 /* ---------- Start ---------- */
 function zeigeLogin(text) {

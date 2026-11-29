@@ -19,6 +19,7 @@
   --radius: 14px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  --logo-bg: #191919; --logo-fg: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -30,6 +31,7 @@
     --chip-bg: #2a2c31; --chip-fg: #d6d8dc;
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
     --grid: #2c2f34; --shadow: none;
+    --logo-bg: #ffffff; --logo-fg: #111214;
   }
 }
 :root[data-theme="dark"] {
@@ -41,6 +43,7 @@
   --chip-bg: #2a2c31; --chip-fg: #d6d8dc;
   --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
   --grid: #2c2f34; --shadow: none;
+  --logo-bg: #ffffff; --logo-fg: #111214;
 }
 
 * { box-sizing: border-box; }
@@ -64,6 +67,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 .kopf h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.kopf-links { display: flex; align-items: center; gap: 10px; }
+.logo {
+  width: 34px; height: 34px; border-radius: 10px; flex: none;
+  background: var(--logo-bg);
+  position: relative;
+}
+.logo::after {
+  content: ""; position: absolute; inset: 6px 8px;
+  background: var(--logo-fg);
+  -webkit-mask: url("icons/logo.png") center / contain no-repeat;
+  mask: url("icons/logo.png") center / contain no-repeat;
+}
 .kopf-titel { display: flex; flex-direction: column; }
 .status { font-size: 12px; color: var(--text-2); min-height: 16px; }
 .status.fehler { color: var(--neg); }
@@ -218,3 +233,7 @@ dialog.blatt::backdrop { background: rgba(0,0,0,.4); }
   .karte, .liste li { animation: rein .18s ease-out; }
   @keyframes rein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 }
+
+/* Rechnungstabelle auf schmalen Handys */
+table.rechnung th:first-child, table.rechnung td:first-child { white-space: normal; padding-left: 0; }
+@media (max-width: 420px) { table.rechnung { font-size: 14px; } table.rechnung th, table.rechnung td { padding-left: 6px; } }

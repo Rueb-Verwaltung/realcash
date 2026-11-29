@@ -1070,9 +1070,12 @@ function einstellungen() {
         ${d.listen.konten.map((k, i) => `<div class="feld"><label for="e-ab${i}">Anfangsbestand ${esc(kurzKonto(k))}</label><input id="e-ab${i}" data-konto="${esc(k)}" name="ab" inputmode="decimal" placeholder="automatisch" value="${typeof ab[k] === "number" ? String(ab[k]).replace(".", ",") : ""}"></div>`).join("")}
       </div>
       <p class="vorschau">Ohne Anfangsbestand berechnet der Kalender automatisch den nötigen Startbestand am 01.01., damit das Konto nie unter 0 € fällt.</p>
+      <div class="gruppen-titel">Export</div>
+      ${DEMO ? "" : `<button type="button" class="knopf primaer" data-excel-onedrive>Excel in OneDrive speichern</button>`}
+      <button type="button" class="knopf sekundaer" data-excel>Excel herunterladen</button>
+      <p class="vorschau">Gleicher Aufbau wie eure ursprüngliche Excel: Übersicht, Einzelaufstellung, Kontenkalender, Diagramme – mit allen aktuellen Posten.</p>
       <div class="gruppen-titel">Daten</div>
       <button type="button" class="knopf sekundaer" data-export-json>Sicherung herunterladen (JSON)</button>
-      <button type="button" class="knopf sekundaer" data-export-csv>Als Tabelle exportieren (CSV für Excel)</button>
       <button type="button" class="knopf sekundaer" data-import>Daten importieren (JSON) …</button>
       <input type="file" accept="application/json,.json" id="e-datei" hidden>
       ${DEMO ? "" : `
@@ -1081,7 +1084,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.3</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.4</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1102,7 +1105,18 @@ function einstellungen() {
     await aendern((x) => { x.einstellungen.ruecklagenZiel = Number.isNaN(ziel) ? 0 : ziel; x.einstellungen.kalenderKonto = hk; x.einstellungen.anfangsbestand = abn; });
   });
   $("[data-export-json]", f).addEventListener("click", () => herunterladen(`realcash-sicherung-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S.daten, null, 1), "application/json"));
-  $("[data-export-csv]", f).addEventListener("click", () => herunterladen(`realcash-${new Date().toISOString().slice(0, 10)}.csv`, csv(), "text/csv"));
+  $("[data-excel]", f).addEventListener("click", async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Excel wird erstellt …";
+    try { const blob = await excelErzeugen(); await teilenOderLaden(excelName(), blob); status("Excel erstellt"); }
+    catch (err) { fehler(new Error("Excel-Export fehlgeschlagen: " + err.message)); }
+    finally { b.disabled = false; b.textContent = "Excel herunterladen"; }
+  });
+  $("[data-excel-onedrive]", f)?.addEventListener("click", async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Wird gespeichert …";
+    try { const name = await excelNachOneDrive(); b.textContent = "Gespeichert ✓"; status("Gespeichert: " + name); }
+    catch (err) { b.textContent = "Excel in OneDrive speichern"; fehler(err instanceof NichtAngemeldet ? err : new Error("Speichern fehlgeschlagen: " + err.message)); }
+    finally { b.disabled = false; }
+  });
   $("[data-import]", f).addEventListener("click", () => $("#e-datei").click());
   $("#e-datei").addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -1118,9 +1132,98 @@ function einstellungen() {
   $("[data-demo-reset]", f)?.addEventListener("click", () => { LS.del("demo"); dlg.close(); start(); });
   dlg.showModal();
 }
+/* ---------- Excel-Export (Aufbau wie die ursprüngliche Excel) ---------- */
+const XLSX_TYP = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const excelName = () => `Real Cash ${new Date().toISOString().slice(0, 10)}.xlsx`;
+function skriptLaden(src) {
+  return new Promise((ok, nein) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement("script");
+    s.src = src; s.onload = ok; s.onerror = () => nein(new Error("Bibliothek nicht erreichbar – Internetverbindung prüfen"));
+    document.head.append(s);
+  });
+}
+async function excelErzeugen(d = S.daten) {
+  if (!window.JSZip) await skriptLaden("lib/jszip.min.js");
+  const res = await fetch("vorlage/realcash-vorlage.xlsx?v=7");
+  if (!res.ok) throw new Error("Vorlage nicht gefunden");
+  const zip = await JSZip.loadAsync(await res.arrayBuffer());
+  const x = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+  const zahlXml = (n) => String(Math.round((Number(n) || 0) * 100) / 100);
+  const T = (r, s, t) => `<c r="${r}"${s ? ` s="${s}"` : ""} t="inlineStr"><is><t xml:space="preserve">${x(t)}</t></is></c>`;
+  const N = (r, s, n) => `<c r="${r}"${s ? ` s="${s}"` : ""}><v>${zahlXml(n)}</v></c>`;
+  const F = (r, s, f) => `<c r="${r}"${s ? ` s="${s}"` : ""}><f>${x(f)}</f></c>`;
+  const TE = "Tabelle_Einzelaufstellung";
+  const SUMME_UEBERTRAG = `SUMIFS(${TE}[Monatsbetrag],${TE}[Abgang/Zugang],"Abgang",${TE}[Zahl-/Zielkonto],${TE}[[#This Row],[Bezeichnung]])`;
+
+  // Zeilen wie in der Excel: erst monatlich nach Zahltag, dann jährlich nach Datum
+  const zeilen = [];
+  for (const p of [...d.posten].sort((a, b) => sortKey(a) - sortKey(b))) {
+    const jr = p.rhythmus === "jährlich", iv = intervall(p);
+    let notiz = p.notiz || "";
+    if (jr && iv > 1) notiz = [`Fällig alle ${iv} Jahre${p.bezugsjahr ? ` (nächstes Mal ${p.bezugsjahr})` : ""}, Betrag je Fälligkeit ${eur(p.betrag)} – hier als Jahresdurchschnitt`, notiz].filter(Boolean).join(" | ");
+    const basis = { p, jr, notiz, betrag: jr ? p.betrag / iv : p.betrag };
+    if (p.richtung === "Übertrag") {
+      zeilen.push({ ...basis, typ: "Zugang (Übertrag)", bez: p.zielkonto, auto: p.betragAuto });
+      zeilen.push({ ...basis, typ: "Abgang (Übertrag)", bez: p.zielkonto, auto: p.betragAuto });
+    } else zeilen.push({ ...basis, typ: p.richtung, bez: p.bezeichnung });
+  }
+  let xml = "";
+  zeilen.forEach((z, i) => {
+    const r = i + 2, p = z.p, zu = z.typ !== "Abgang";
+    const tag = String(p.tag || 1), datum = `${String(p.monat || 1).padStart(2, "0")}-${tag.padStart(2, "0")}`;
+    xml += `<row r="${r}" spans="1:12">` +
+      T(`A${r}`, 0, z.typ) + T(`B${r}`, 0, z.bez) + T(`C${r}`, 2, p.art || "") +
+      (z.jr ? T(`D${r}`, 10, datum) : N(`D${r}`, 2, Number(tag))) +
+      (z.auto ? F(`E${r}`, 14, SUMME_UEBERTRAG) : z.jr ? F(`E${r}`, 14, `${TE}[[#This Row],[Jahresbetrag]]/12`) : N(`E${r}`, 4, z.betrag)) +
+      (z.jr ? N(`F${r}`, 4, z.betrag) : F(`F${r}`, 14, `${TE}[[#This Row],[Monatsbetrag]]*12`)) +
+      T(`G${r}`, 2, zu ? "-" : p.fixVariabel) + T(`H${r}`, 2, zu ? "-" : p.kostenSparen) + T(`I${r}`, 2, zu ? "-" : z.jr ? "Jahr" : "Monat") +
+      T(`J${r}`, 0, p.konto || "") + T(`K${r}`, 0, p.verursacher || "") + (z.notiz ? T(`L${r}`, 0, z.notiz) : "") +
+      `</row>`;
+  });
+  const letzte = Math.max(2, zeilen.length + 1);
+  if (!zeilen.length) xml = `<row r="2" spans="1:12"></row>`;
+
+  const blatt = async (pfad, fn) => zip.file(pfad, fn(await zip.file(pfad).async("string")));
+  await blatt("xl/worksheets/sheet2.xml", (s) => s
+    .replace("</row></sheetData>", "</row>" + xml + "</sheetData>")
+    .replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:L${letzte}"/>`)
+    .replace(/<conditionalFormatting sqref="[^"]*">/g, `<conditionalFormatting sqref="H2:H${letzte}">`));
+  await blatt("xl/tables/table2.xml", (s) => s.replace(/ref="A1:L\d+"/g, `ref="A1:L${letzte}"`));
+  // Kontenkalender: Hauptkonto und Startbestand (abgeglichen oder automatisch berechnet)
+  const konto = hauptkonto(d), start = kalender(konto, new Date().getFullYear(), d).start;
+  await blatt("xl/worksheets/sheet3.xml", (s) => s
+    .replace(/(<c r="A1"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/, `$1${x(konto)}$2`)
+    .replace(/(<c r="E3"[^>]*><f>[^<]*?)\+0(<\/f>)/, `$1+${zahlXml(start)}$2`));
+  await blatt("xl/worksheets/sheet1.xml", (s) => s.replace(/(<c r="B11"[^>]*>)<v>[^<]*<\/v>/, `$1<v>${zahlXml(d.einstellungen.ruecklagenZiel || 0)}</v>`));
+  return zip.generateAsync({ type: "blob", mimeType: XLSX_TYP, compression: "DEFLATE" });
+}
+async function teilenOderLaden(name, blob) {
+  const datei = new File([blob], name, { type: XLSX_TYP });
+  if (navigator.canShare?.({ files: [datei] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+    try { await navigator.share({ files: [datei], title: name }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  herunterladen(name, blob, XLSX_TYP);
+}
+// Speichert die Excel neben der Datendatei im OneDrive
+async function excelNachOneDrive() {
+  const blob = await excelErzeugen();
+  const tok = await AUTH.token();
+  if (!tok) throw new NichtAngemeldet();
+  const ordner = dateipfad().split("/").slice(0, -1);
+  const pfad = [...ordner, excelName()].map(encodeURIComponent).join("/");
+  const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}:/content`, {
+    method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": XLSX_TYP }, body: blob,
+  });
+  if (res.status === 401) { LS.del("token"); throw new NichtAngemeldet(); }
+  if (!res.ok) throw new Error("OneDrive meldet " + res.status);
+  return excelName();
+}
+
 function herunterladen(name, inhalt, typ) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([inhalt], { type: typ + ";charset=utf-8" }));
+  a.href = URL.createObjectURL((inhalt instanceof Blob ? inhalt : new Blob([inhalt], { type: typ + ";charset=utf-8" })));
   a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function csv() {

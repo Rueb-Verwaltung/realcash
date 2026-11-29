@@ -258,9 +258,16 @@ const SPEICHER = {
     if (DEMO) { S.daten = normalisieren(LS.get("demo", null) || demoDaten()); return; }
     const tok = await AUTH.token();
     if (!tok) throw new NichtAngemeldet();
-    const meta = await fetch(graphPfad() + "?select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl", { headers: { Authorization: "Bearer " + tok } });
+    let meta = await fetch(graphPfad() + "?select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl", { headers: { Authorization: "Bearer " + tok } });
     if (meta.status === 401) { LS.del("token"); throw new NichtAngemeldet(); }
-    if (meta.status === 404) throw new KeineDatei();
+    if (meta.status === 404) {
+      // Datei nicht am erwarteten Ort: im OneDrive nach dem Dateinamen suchen und den Fundort merken
+      const pfad = await this.suchen(tok);
+      if (!pfad) throw new KeineDatei();
+      LS.set("dateipfad", pfad);
+      meta = await fetch(graphPfad() + "?select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl", { headers: { Authorization: "Bearer " + tok } });
+      if (meta.status === 404) throw new KeineDatei();
+    }
     if (!meta.ok) throw new Error("OneDrive nicht erreichbar (" + meta.status + ")");
     const m = await meta.json();
     const res = await fetch(m["@microsoft.graph.downloadUrl"], { cache: "no-store" });
@@ -268,6 +275,17 @@ const SPEICHER = {
     S.daten = normalisieren(await res.json());
     S.etag = m.eTag;
     LS.set("cache", { daten: S.daten, zeit: Date.now() });
+  },
+  async suchen(tok) {
+    const name = dateipfad().split("/").pop() || "realcash-daten.json";
+    try {
+      const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root/search(q='${encodeURIComponent(name.replace(/'/g, "''"))}')?select=name,parentReference,file`, { headers: { Authorization: "Bearer " + tok } });
+      if (!res.ok) return null;
+      const treffer = (await res.json()).value.filter((i) => i.file && i.name === name && i.parentReference?.path?.includes("root:"));
+      if (!treffer.length) return null;
+      const ordner = decodeURIComponent(treffer[0].parentReference.path.split("root:")[1] || "").replace(/^\/+/, "");
+      return (ordner ? ordner + "/" : "") + name;
+    } catch { return null; }
   },
   async schreiben(neu, nurWennUnveraendert = true) {
     if (DEMO) { LS.set("demo", neu); S.daten = neu; return; }

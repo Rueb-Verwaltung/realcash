@@ -1204,6 +1204,9 @@ function einstellungen() {
       ${DEMO ? "" : `<button type="button" class="knopf primaer" data-excel-onedrive>Excel in OneDrive speichern</button>`}
       <button type="button" class="knopf sekundaer" data-excel>Excel herunterladen</button>
       <p class="vorschau">Gleicher Aufbau wie eure ursprüngliche Excel: Übersicht, Einzelaufstellung, Kontenkalender, Diagramme – mit allen aktuellen Posten.</p>
+      <div class="gruppen-titel">Selbstauskunft</div>
+      <button type="button" class="knopf sekundaer" data-selbstauskunft>Selbstauskunft erstellen …</button>
+      <p class="vorschau">Für Bank oder Vermieter: Einnahmen, Ausgaben, Immobilien, Kredite und Vermögen aus der App – ergänzt um eure persönlichen Angaben. Als PDF druckbar.</p>
       <div class="gruppen-titel">Daten</div>
       <button type="button" class="knopf sekundaer" data-export-json>Sicherung herunterladen (JSON)</button>
       <button type="button" class="knopf sekundaer" data-import>Daten importieren (JSON) …</button>
@@ -1214,7 +1217,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.9</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.0</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1247,6 +1250,7 @@ function einstellungen() {
     catch (err) { b.textContent = "Excel in OneDrive speichern"; fehler(err instanceof NichtAngemeldet ? err : new Error("Speichern fehlgeschlagen: " + err.message)); }
     finally { b.disabled = false; }
   });
+  $("[data-selbstauskunft]", f).addEventListener("click", () => saDialog());
   $("[data-import]", f).addEventListener("click", () => $("#e-datei").click());
   $("#e-datei").addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -1331,13 +1335,13 @@ async function excelErzeugen(d = S.daten) {
   await blatt("xl/worksheets/sheet1.xml", (s) => s.replace(/(<c r="B11"[^>]*>)<v>[^<]*<\/v>/, `$1<v>${zahlXml(d.einstellungen.ruecklagenZiel || 0)}</v>`));
   return zip.generateAsync({ type: "blob", mimeType: XLSX_TYP, compression: "DEFLATE" });
 }
-async function teilenOderLaden(name, blob) {
-  const datei = new File([blob], name, { type: XLSX_TYP });
+async function teilenOderLaden(name, blob, typ = XLSX_TYP) {
+  const datei = new File([blob], name, { type: typ });
   if (navigator.canShare?.({ files: [datei] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
     try { await navigator.share({ files: [datei], title: name }); return; }
     catch (e) { if (e.name === "AbortError") return; }
   }
-  herunterladen(name, blob, XLSX_TYP);
+  herunterladen(name, blob, typ);
 }
 // Speichert die Excel neben der Datendatei im OneDrive
 async function excelNachOneDrive() {

@@ -18,6 +18,8 @@ const isoHeute = () => { const h = heute(); return `${h.getFullYear()}-${String(
 const monatJahr = (dt) => (dt ? `${String(dt.getMonth() + 1).padStart(2, "0")}/${dt.getFullYear()}` : "–");
 // Anzahl der Monatszahlungen zwischen zwei Daten (vereinfachend: volle Kalendermonate)
 const monateZwischen = (a, b) => (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+// Anzahl Monatszahlungen seit dem Stichtag (Stichtag = Tag einer Zahlung): die nächste zählt erst am selben Tag im Folgemonat
+const ratenSeit = (a, b) => Math.max(0, monateZwischen(a, b) - (b.getDate() < a.getDate() ? 1 : 0));
 const verknuepftePosten = (id, d = S.daten) => d.posten.filter((p) => p.verknuepft === id);
 // monatliche Zahlung auf einen Vermögenswert (Rate bzw. Sparrate) aus den verknüpften Abgängen
 const rateVon = (id, d = S.daten) => verknuepftePosten(id, d).filter((p) => p.richtung === "Abgang").reduce((s, p) => s + monatswert(p, d), 0);
@@ -32,7 +34,7 @@ function kreditProjektion(v, d = S.daten) {
     return R;
   };
   if (R0 == null) return { rate, vollstaendig: false };
-  const Rheute = fortschreiben(R0, Math.max(0, monateZwischen(start, heute())));
+  const Rheute = fortschreiben(R0, ratenSeit(start, heute()));
   const zinsJetzt = (Rheute * i) / 12;
   const tilgJetzt = Math.max(0, Math.min(rate - zinsJetzt, Rheute));
   const bis = vDatum(v.zinsbindungBis);
@@ -47,7 +49,7 @@ function bausparProjektion(v, d = S.daten) {
   const start = vDatum(v.stichtag) || heute();
   if (G0 == null) return { rate, vollstaendig: false };
   let G = G0;
-  for (let k = 0; k < Math.max(0, monateZwischen(start, heute())); k++) G = G * (1 + g / 12) + rate;
+  for (let k = 0; k < ratenSeit(start, heute()); k++) G = G * (1 + g / 12) + rate;
   const summe = zahlOderNull(v.bausparsumme), mindest = summe ? (summe * (v.mindestProzent ?? 40)) / 100 : null;
   let n = 0, H = G;
   if (mindest && rate > 0) while (H < mindest && n < 600) { H = H * (1 + g / 12) + rate; n++; }
@@ -58,7 +60,7 @@ function bausparProjektion(v, d = S.daten) {
 function depotProjektion(v, d = S.daten) {
   const W0 = zahlOderNull(v.wert), rate = rateVon(v.id, d);
   if (W0 == null) return { rate, vollstaendig: false };
-  const n = Math.max(0, monateZwischen(vDatum(v.stichtag) || heute(), heute()));
+  const n = ratenSeit(vDatum(v.stichtag) || heute(), heute());
   return { rate, Wheute: W0 + n * rate, vollstaendig: true };
 }
 

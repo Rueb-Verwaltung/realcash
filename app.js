@@ -1250,7 +1250,14 @@ function einstellungen() {
     catch (err) { b.textContent = "Excel in OneDrive speichern"; fehler(err instanceof NichtAngemeldet ? err : new Error("Speichern fehlgeschlagen: " + err.message)); }
     finally { b.disabled = false; }
   });
-  $("[data-selbstauskunft]", f).addEventListener("click", () => saDialog());
+  $("[data-selbstauskunft]", f).addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    try {
+      // falls das Handy noch eine alte index.html ohne das Modul hat: Modul nachladen
+      if (typeof saDialog !== "function") { b.textContent = "Wird geladen …"; await skriptLaden("selbstauskunft.js?v=" + Date.now()); }
+      saDialog();
+    } catch (err) { b.textContent = "Selbstauskunft erstellen …"; fehler(new Error("Selbstauskunft: " + err.message)); }
+  });
   $("[data-import]", f).addEventListener("click", () => $("#e-datei").click());
   $("#e-datei").addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;

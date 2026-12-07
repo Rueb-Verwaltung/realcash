@@ -387,3 +387,5 @@ a.karte.soll { background: linear-gradient(135deg, var(--accent-soft), var(--sur
 .datum-knopf input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; }
 .monat-summen { display: flex; gap: 14px; font-size: 14px; }
 .monat-summen .pos { color: var(--pos); }
+.konto-zeile { margin: 0 0 10px; font-size: 0.95rem; color: var(--text-2); overflow-wrap: anywhere; }
+.konto-zeile b { color: var(--text); font-weight: 600; }

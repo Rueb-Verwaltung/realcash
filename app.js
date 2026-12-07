@@ -415,6 +415,32 @@ function normalisieren(d) {
   return d;
 }
 
+// Name und E-Mail des angemeldeten Kontos aus dem ID-Token lesen
+function jwtKonto(idToken) {
+  try {
+    let b = idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    b += "=".repeat((4 - (b.length % 4)) % 4);
+    const c = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), (x) => x.charCodeAt(0))));
+    const mail = c.preferred_username || c.email || c.upn || "";
+    return mail || c.name ? { name: c.name || "", mail } : null;
+  } catch { return null; }
+}
+// Angemeldetes Konto; bei älteren Anmeldungen ohne gespeichertes Konto beim OneDrive-Besitzer nachfragen
+async function kontoInfo() {
+  const k = LS.get("konto", null);
+  if (k) return k;
+  const tok = await AUTH.token();
+  if (!tok) return null;
+  try {
+    const res = await fetch("https://graph.microsoft.com/v1.0/me/drive?$select=owner", { headers: { Authorization: "Bearer " + tok } });
+    if (!res.ok) return null;
+    const u = (await res.json()).owner?.user || {};
+    const konto = { name: u.displayName || "", mail: u.email || "" };
+    if (konto.name || konto.mail) LS.set("konto", konto);
+    return konto;
+  } catch { return null; }
+}
+
 /* ---------- Anmeldung bei Microsoft (OAuth 2.0 mit PKCE, ohne Zusatzbibliothek) ---------- */
 const AUTH = {
   scope: "openid profile offline_access Files.ReadWrite",
@@ -441,6 +467,8 @@ const AUTH = {
     if (!res.ok) throw new Error(j.error_description || j.error || "Anmeldung fehlgeschlagen");
     const t = { access: j.access_token, refresh: j.refresh_token, ablauf: Date.now() + (j.expires_in - 60) * 1000 };
     LS.set("token", t);
+    const konto = jwtKonto(j.id_token);
+    if (konto) LS.set("konto", konto);
     return t;
   },
   // Rückkehr von der Microsoft-Anmeldeseite verarbeiten
@@ -463,7 +491,7 @@ const AUTH = {
     try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
     catch { LS.del("token"); return null; }
   },
-  abmelden() { LS.del("token"); LS.del("cache"); location.hash = "#uebersicht"; location.reload(); },
+  abmelden() { LS.del("token"); LS.del("cache"); LS.del("konto"); location.hash = "#uebersicht"; location.reload(); },
 };
 
 /* ---------- Speicher: OneDrive (Graph) oder Demo (lokal) ---------- */
@@ -1184,14 +1212,19 @@ function einstellungen() {
       <input type="file" accept="application/json,.json" id="e-datei" hidden>
       ${DEMO ? "" : `
       <div class="gruppen-titel" style="margin-top:14px">OneDrive</div>
+      <p class="konto-zeile">Angemeldet als <b id="e-konto">…</b></p>
       <div class="feldgruppe"><div class="feld block"><label for="e-pfad">Speicherort der Datei</label><input id="e-pfad" name="pfad" style="text-align:left" value="${esc(dateipfad())}"></div></div>
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden (Daten &amp; App)</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.1</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.2</p>
     </div>
   </form>`;
   const f = $("#eform");
+  if (!DEMO) kontoInfo().then((k) => {
+    const el = $("#e-konto", f);
+    if (el) el.textContent = k ? [k.name, k.mail && `(${k.mail})`].filter(Boolean).join(" ") : "unbekannt";
+  });
   $("[data-zu]", f).addEventListener("click", () => dlg.close());
   $$("[data-design]", f).forEach((b) => b.addEventListener("click", () => {
     LS.set("design", b.dataset.design);

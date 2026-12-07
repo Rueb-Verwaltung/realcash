@@ -1214,7 +1214,7 @@ function einstellungen() {
       ${DEMO ? "" : `
       <div class="gruppen-titel" style="margin-top:14px">OneDrive</div>
       <div class="feldgruppe"><div class="feld block"><label for="e-pfad">Speicherort der Datei</label><input id="e-pfad" name="pfad" style="text-align:left" value="${esc(dateipfad())}"></div></div>
-      <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
+      <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden (Daten &amp; App)</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
       <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.0</p>
@@ -1261,7 +1261,12 @@ function einstellungen() {
       await aendern((x) => { Object.keys(x).forEach((k) => delete x[k]); Object.assign(x, neu); }, "Importiert");
     } catch (err) { fehler(new Error("Datei konnte nicht gelesen werden: " + err.message)); }
   });
-  $("[data-neu-laden]", f)?.addEventListener("click", () => { dlg.close(); start(); });
+  // lädt Daten UND App neu – holt dabei auch eine neue App-Version
+  $("[data-neu-laden]", f)?.addEventListener("click", async () => {
+    dlg.close();
+    try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+    location.reload();
+  });
   $("[data-abmelden]", f)?.addEventListener("click", () => { if (confirm("Auf diesem Gerät abmelden?")) AUTH.abmelden(); });
   $("[data-demo-reset]", f)?.addEventListener("click", () => { LS.del("demo"); dlg.close(); start(); });
   dlg.showModal();

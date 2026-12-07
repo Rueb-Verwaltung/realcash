@@ -389,3 +389,72 @@ a.karte.soll { background: linear-gradient(135deg, var(--accent-soft), var(--sur
 .monat-summen .pos { color: var(--pos); }
 .konto-zeile { margin: 0 0 10px; font-size: 0.95rem; color: var(--text-2); overflow-wrap: anywhere; }
 .konto-zeile b { color: var(--text); font-weight: 600; }
+
+/* ---------- Daumenbedienung: alle Schalter unten ---------- */
+main { padding-bottom: calc(var(--nav-h, 64px) + var(--werkzeug-h, 0px) + 84px); }
+.fab { bottom: calc(var(--nav-h, 64px) + var(--werkzeug-h, 0px) + 14px); }
+.tabs a, .tabs button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 0 6px; text-decoration: none; color: var(--text-2); font-size: 10.5px;
+  background: none; border: 0; cursor: pointer; font-family: inherit;
+}
+.tabs button span { font-size: 10.5px; }
+.tabs [aria-current="page"] { color: var(--accent); font-weight: 600; }
+.werkzeug {
+  position: fixed; left: 0; right: 0; bottom: var(--nav-h, 64px); z-index: 19;
+  padding: 8px 16px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface);
+  backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  border-top: 1px solid var(--line);
+}
+.werkzeug[hidden] { display: none; }
+.werkzeug > * { max-width: 728px; width: 100%; margin: 0 auto; }
+.werkzeug .segment.ansicht { margin: 0; }
+.werkzeug-zeile { display: flex; gap: 8px; align-items: center; }
+.werkzeug-zeile .suche { flex: 1 1 auto; min-width: 0; padding: 9px 12px; }
+.werkzeug-zeile select.klein { flex: 0 1 auto; min-width: 0; max-width: 46%; padding: 9px 10px; }
+.werkzeug-zeile .datum-knopf { flex: 1 1 auto; justify-content: center; padding: 9px 12px; }
+.werkzeug-zeile .mini-btn { flex: none; }
+/* Formular-Blätter: Abbrechen/Sichern unten statt oben */
+dialog.blatt[open] { display: flex; flex-direction: column; }
+dialog.blatt > form { display: flex; flex-direction: column; flex: 1 0 auto; }
+dialog.blatt .blatt-kopf {
+  order: 99; position: sticky; top: auto; bottom: 0;
+  border-bottom: 0; border-top: 1px solid var(--line);
+  padding: 10px 16px calc(10px + var(--safe-b));
+  background: var(--surface);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+dialog.blatt .blatt-kopf .text-btn { padding: 10px 6px; }
+dialog.blatt .blatt-inhalt { flex: 1 0 auto; padding: calc(16px + var(--safe-t)) 16px 16px; }
+@media (min-width: 700px) { dialog.blatt .blatt-kopf { border-radius: 0 0 18px 18px; } }
+
+/* ---------- Übersicht kompakt ---------- */
+.karte-kopf h2 small { font-weight: 500; font-size: 12px; color: var(--text-2); margin-left: 4px; }
+.mini-kacheln { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.mini-kachel { background: var(--surface-2); border-radius: 10px; padding: 7px 8px; min-width: 0; }
+.mini-kachel span { display: block; font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-kachel b { display: block; font-size: 16px; font-weight: 650; margin-top: 1px; letter-spacing: -.01em; white-space: nowrap; }
+.mini-kachel.pos b { color: var(--pos); }
+.mini-kachel.rc { background: var(--accent-soft); }
+.mini-kachel.rc b { color: var(--accent); }
+.mini-kachel b.neg { color: var(--neg); }
+.mini-kachel.rc b.neg { color: var(--neg); }
+@media (max-width: 359px) { .mini-kacheln { grid-template-columns: 1fr 1fr; } }
+.anteil-balken { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--surface-2); margin-top: 10px; gap: 2px; }
+.anteil-balken span { display: block; height: 100%; }
+.rc-karte .karte-kopf { margin-bottom: 0; }
+details.klapp { padding: 0; }
+details.klapp > summary { list-style: none; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 14px 16px; cursor: pointer; }
+details.klapp > summary::-webkit-details-marker { display: none; }
+details.klapp > summary h2 { margin: 0; }
+details.klapp > summary::after { content: "›"; color: var(--text-2); font-size: 20px; line-height: 1; transition: transform .15s; margin-left: 4px; }
+details.klapp[open] > summary::after { transform: rotate(90deg); }
+details.klapp > summary .mehr, .mehr.leise { margin-left: auto; color: var(--text-2); }
+.klapp-inhalt { padding: 0 16px 16px; }
+.donut-block h3 { margin-top: 4px; }
+.hinweis.fuss { text-align: center; margin: 4px 8px 12px; }
+.soll .kacheln { margin-top: 6px; }
+.soll .kachel { padding: 8px 10px; }
+.soll .kachel b { font-size: 17px; }
+.soll-wert { font-size: 30px; margin-bottom: 4px; }

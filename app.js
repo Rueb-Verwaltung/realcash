@@ -610,25 +610,39 @@ function fehler(e) {
 }
 
 /* ---------- Ansichten ---------- */
-const VIEWS = { uebersicht: viewUebersicht, posten: viewPosten, kalender: viewKalender, vermoegen: viewVermoegen, auswertung: viewAuswertung };
+const VIEWS = { uebersicht: viewUebersicht, posten: viewPosten, kalender: viewKalender, vermoegen: viewVermoegen };
 function aktuellerTab() { const t = location.hash.slice(1); return VIEWS[t] ? t : "uebersicht"; }
-function render() {
+function render(nurInhalt = false) {
   if (!S.daten) return;
   const tab = aktuellerTab();
-  $$(".tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  $$(".tabs [data-tab]").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#btn-neu").hidden = false;
   const main = $("#inhalt");
-  main.innerHTML = VIEWS[tab]();
+  const out = VIEWS[tab]();
+  const html = typeof out === "string" ? out : out.html, wzHtml = typeof out === "string" ? "" : out.werkzeug || "";
+  main.innerHTML = html;
   binde(main, tab);
+  if (!nurInhalt) {
+    const wz = $("#werkzeug");
+    wz.innerHTML = wzHtml;
+    wz.hidden = !wzHtml;
+    if (wzHtml) bindeWerkzeug(wz, tab);
+  }
+  masse();
 }
+// Höhe von Menü und Werkzeugleiste für Abstände (Inhalt, Plus-Knopf) merken
+function masse() {
+  const r = document.documentElement.style, wz = $("#werkzeug");
+  r.setProperty("--nav-h", $(".tabs").offsetHeight + "px");
+  r.setProperty("--werkzeug-h", wz.hidden ? "0px" : wz.offsetHeight + "px");
+}
+addEventListener("resize", () => masse());
 
 function viewUebersicht() {
   const d = S.daten, u = uebersicht();
   const konto = hauptkonto();
   const quote = u.zug ? u.rc / u.zug : 0;
   const ampel = u.rc < 0 ? ["wichtig", "Plan geht nicht auf"] : quote < 0.05 ? ["tipp", "Knapp kalkuliert"] : ["gut", "Solide"];
-  const emp = empfehlungen().filter((e) => !e.aus);
-  const top = emp.filter((e) => e.stufe !== "gut").slice(0, 3);
   const h = heute();
   // nächste Zahlungen (30 Tage)
   const bis = new Date(h); bis.setDate(bis.getDate() + 30);
@@ -639,7 +653,9 @@ function viewUebersicht() {
   const weitere = d.listen.konten.filter((x) => x !== konto).map((x) => [x, sollHeute(x)]).filter(([, v]) => v);
   const mGes = mindestbestand(konto)?.betrag ?? 0, mMon = mindestbestand(konto, "monat")?.betrag ?? 0;
   const variabel = u.vari + (u.ohne || 0);
-  const kachel = (titel, wert, zeichen, cls = "") => `<div class="kachel ${cls}"><span>${titel}</span><b class="num ${wert < 0 ? "neg" : ""}">${zeichen}${eur0(Math.abs(wert))}</b><small class="num">${eur0(Math.abs(wert) * 12)} im Jahr</small></div>`;
+  const zahl0 = (v) => new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 }).format(Math.round(Math.abs(v)));
+  const mini = (titel, wert, zeichen, cls = "") => `<div class="mini-kachel ${cls}"><span>${titel}</span><b class="num ${wert < 0 ? "neg" : ""}">${zeichen}${zahl0(wert)}</b></div>`;
+  const anteil = (v) => (u.zug ? Math.max(0, v) / u.zug * 100 : 0);
   return `
   ${DEMO ? `<div class="hinweis-box">Demo-Modus mit Beispieldaten.</div>` : ""}
   ${soll ? `<a class="karte soll" href="#kalender" aria-label="Heute mindestens auf dem Konto, zum Kalender">
@@ -655,21 +671,16 @@ function viewUebersicht() {
     <div class="soll-next num"><span>Laut Plan heute auf dem Konto</span><b class="${soll.saldo < 0 ? "neg" : ""}">${eur0(soll.saldo)}</b></div>
     ${weitere.length ? `<div class="soll-weitere num">${weitere.map(([x, v]) => `<span>${esc(kurzKonto(x))} laut Plan <b>${eur0(v.saldo)}</b></span>`).join("")}</div>` : ""}
   </a>` : ""}
-  <section class="karte">
-    <div class="karte-kopf"><h2>Real Cash pro Monat</h2><span class="ampel stufe-${ampel[0]}">${ampel[1]}</span></div>
-    <div class="kacheln">
-      ${kachel("Zugänge", u.zug, "+")}
-      ${kachel("Abgänge fix", -u.fix, "−")}
-      ${kachel("Abgänge variabel", -variabel, "−")}
-      ${kachel("= Real Cash", u.rc, u.rc < 0 ? "−" : "", "rc")}
+  <section class="karte rc-karte">
+    <div class="karte-kopf"><h2>Real Cash <small>€ pro Monat</small></h2><span class="ampel stufe-${ampel[0]}">${ampel[1]}</span></div>
+    <div class="mini-kacheln">
+      ${mini("Zugänge", u.zug, "+", "pos")}
+      ${mini("Fix", -u.fix, "−")}
+      ${mini("Variabel", -variabel, "−")}
+      ${mini("Real Cash", u.rc, u.rc < 0 ? "−" : "", "rc")}
     </div>
-    <p class="hinweis" style="margin:8px 0 0">Jährliche Kosten sind anteilig auf den Monat umgelegt. Sparraten zählen zu den Abgängen.</p>
+    <div class="anteil-balken" aria-hidden="true"><span style="width:${anteil(u.fix)}%;background:var(--series-1)"></span><span style="width:${anteil(variabel)}%;background:var(--series-2)"></span><span style="width:${anteil(u.rc)}%;background:var(--series-3)"></span></div>
   </section>
-
-  ${top.length ? `<section class="karte">
-    <div class="karte-kopf"><h2>Empfehlungen</h2><a class="mehr" href="#auswertung">Alle ${emp.length}</a></div>
-    ${top.map((e) => empfehlungHtml(e)).join("")}
-  </section>` : ""}
 
   <section class="karte">
     <div class="karte-kopf"><h2>Nächste 30 Tage</h2><span class="mehr num">${nextSum >= 0 ? "+" : "−"}${eur0(Math.abs(nextSum))} auf ${esc(kurzKonto(konto))}</span></div>
@@ -680,7 +691,8 @@ function viewUebersicht() {
         <div class="zeile-betrag"><div class="b1 num ${b.betrag > 0 ? "pos" : ""}">${b.betrag > 0 ? "+" : "−"}${eur(Math.abs(b.betrag))}</div></div>
       </button></li>`).join("")}</ul>
       ${next.length > 6 && !S.alleNext ? `<button class="mini-btn breit" data-alle-next>Alle ${next.length} anzeigen</button>` : ""}` : `<p class="leer">Keine Zahlungen in den nächsten 30 Tagen.</p>`}
-  </section>`;
+  </section>
+  ${analyseHtml(u)}`;
 }
 
 // kleiner Jahresverlauf ohne Achsen (Detail im Kalender)
@@ -747,21 +759,23 @@ function viewPosten() {
   const summe = liste.filter((p) => p.richtung !== "Übertrag").reduce((s, p) => s + (p.richtung === "Zugang" ? 1 : -1) * monatswert(p), 0);
   const opt = (v, t) => `<option value="${esc(v)}" ${f.merkmal === v ? "selected" : ""}>${esc(t)}</option>`;
   const seg = (v, t) => `<button data-richtung="${v}" aria-pressed="${f.richtung === v}">${t}</button>`;
-  return `
-  <div class="filter">
-    <input class="suche" type="search" placeholder="Suchen …" value="${esc(f.text)}" id="suche" aria-label="Posten suchen">
+  const werkzeug = `
     <div class="segment" role="group" aria-label="Art">${seg("alle", "Alle")}${seg("Abgang", "Abgänge")}${seg("Zugang", "Zugänge")}${seg("Übertrag", "Überträge")}</div>
+    <div class="werkzeug-zeile">
+    <input class="suche" type="search" placeholder="Suchen …" value="${esc(f.text)}" id="suche" aria-label="Posten suchen" enterkeyhint="search">
     <select class="klein" id="merkmal" aria-label="Filter">
       ${opt("", "Alle Merkmale")}${opt("ks:Kosten", "Kosten")}${opt("ks:Sparen", "Sparen")}${opt("fv:fix", "fix")}${opt("fv:variabel", "variabel")}
       ${opt("rh:monatlich", "monatlich")}${opt("rh:jährlich", "jährlich")}
       ${d.listen.konten.map((k) => opt("konto:" + k, "Konto: " + k)).join("")}
       ${d.listen.verursacher.map((k) => opt("ver:" + k, "Verursacher: " + k)).join("")}
     </select>
-  </div>
+    </div>`;
+  const html = `
   <div class="summenzeile num"><span>${liste.length} Posten</span><span>${summe >= 0 ? "+" : "−"}${eur(Math.abs(summe))} / Monat · ${eur0(Math.abs(summe) * 12)} / Jahr</span></div>
   ${mon.length ? `<section class="karte"><h2>Monatlich</h2><ul class="liste">${mon.map(postenZeile).join("")}</ul></section>` : ""}
   ${jahr.length ? `<section class="karte"><h2>Jährlich</h2><ul class="liste">${jahr.map(postenZeile).join("")}</ul></section>` : ""}
   ${!liste.length ? `<p class="leer">Keine Posten gefunden.</p>` : ""}`;
+  return { html, werkzeug };
 }
 
 function viewKalender() {
@@ -796,13 +810,14 @@ function viewKalender() {
       </div>`).join("")}
     </details>`;
   }).join("");
-  return `
-  <div class="filter">
+  const werkzeug = `
+  <div class="segment ansicht" role="group" aria-label="Darstellung des Bestands">${ANSICHTEN.map(([w, t]) => `<button data-ansicht="${w}" aria-pressed="${k.ansicht === w}">${t}</button>`).join("")}</div>
+  <div class="werkzeug-zeile">
     <select class="klein" id="kal-konto" aria-label="Konto">${d.listen.konten.map((x) => `<option ${x === konto ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
     <label class="datum-knopf klein"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7zm-2 8h14v10H5V10z"/></svg><span class="num">${datumLang}</span><input type="date" id="kal-datum" value="${iso}" aria-label="Datum wählen"></label>
     ${istHeuteTag ? "" : `<button class="mini-btn" data-kal-heute>Heute</button>`}
-  </div>
-  <div class="segment ansicht" role="group" aria-label="Darstellung des Bestands">${ANSICHTEN.map(([w, t]) => `<button data-ansicht="${w}" aria-pressed="${k.ansicht === w}">${t}</button>`).join("")}</div>
+  </div>`;
+  const html = `
   ${mind ? `<section class="karte heute-karte">
     <div class="hero-zeile">
       <div class="hero-label">${{ gesamt: "mindestens auf dem Konto", jahr: "Puffer für Jahresausgaben", monat: "Minimum für Monatsausgaben" }[k.ansicht].replace(/^./, (c) => (istHeuteTag ? "Heute " + c : "Am " + tag.toLocaleDateString("de-DE") + " " + c))}</div>
@@ -844,6 +859,7 @@ function viewKalender() {
     ${linienDiagramm(k)}
   </section>
   <section class="karte"><h2>Monate</h2>${monate}</section>`;
+  return { html, werkzeug };
 }
 
 function linienDiagramm(k) {
@@ -890,8 +906,8 @@ function schoeneSchritte(lo, hi) {
 }
 function kurzEuro(v) { return Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " T€" : Math.round(v) + " €"; }
 
-function viewAuswertung() {
-  const u = uebersicht();
+// Analyse (früher eigenes Menü): Empfehlungen und aufklappbare Auswertungen
+function analyseHtml(u) {
   const rc = u.rc;
   const blau = "var(--series-1)", orange = "var(--series-2)", gruen = "var(--series-3)";
   const blocks = [
@@ -900,40 +916,35 @@ function viewAuswertung() {
     ["Kosten fix / variabel", u.kostenFix + u.kostenVar + rc, [["fix", u.kostenFix, blau], ["variabel", u.kostenVar, orange], ["Real Cash", rc, gruen]], ""],
     ["Sparen fix / variabel", u.sparenFix + u.sparenVar + rc, [["fix", u.sparenFix, blau], ["variabel", u.sparenVar, orange], ["Real Cash", rc, gruen]], ""],
   ];
-  // größte Posten
   const top = S.daten.posten.filter((p) => p.richtung === "Abgang").sort((a, b) => monatswert(b) - monatswert(a)).slice(0, 10);
   const maxTop = monatswert(top[0] || { betrag: 1 }) || 1;
-  // nach Verursacher
   const ver = {};
   for (const p of S.daten.posten) if (p.richtung === "Abgang") ver[p.verursacher || "–"] = (ver[p.verursacher || "–"] || 0) + monatswert(p);
   const emp = empfehlungen(), sichtbar = emp.filter((e) => !e.aus), aus = emp.filter((e) => e.aus);
+  const erste = sichtbar.slice(0, 3), rest = sichtbar.slice(3);
+  const klapp = (titel, inhalt, sub = "") => `<details class="karte klapp"><summary><h2>${titel}</h2>${sub ? `<span class="mehr">${sub}</span>` : ""}</summary><div class="klapp-inhalt">${inhalt}</div></details>`;
   return `
-  <section class="karte">
-    <h2>Empfehlungen</h2>
-    ${sichtbar.length ? sichtbar.map((e, i) => empfehlungHtml(e, i === 0)).join("") : `<p class="leer">Keine offenen Empfehlungen.</p>`}
+  <section class="karte" id="empfehlungen">
+    <div class="karte-kopf"><h2>Empfehlungen</h2><span class="mehr leise">${sichtbar.length} offen</span></div>
+    ${erste.length ? erste.map((e) => empfehlungHtml(e)).join("") : `<p class="leer">Keine offenen Empfehlungen.</p>`}
+    ${rest.length ? `<details class="ausgeblendet"><summary>${rest.length} weitere</summary>${rest.map((e) => empfehlungHtml(e)).join("")}</details>` : ""}
     ${aus.length ? `<details class="ausgeblendet"><summary>${aus.length} ausgeblendet</summary>${aus.map((e) => empfehlungHtml(e)).join("")}</details>` : ""}
-    <p class="hinweis" style="margin-top:10px">Berechnet direkt auf diesem Gerät aus euren Plandaten. Keine Anlage- oder Steuerberatung.</p>
   </section>
-  <div class="donut-raster">${blocks.map(([titel, basis, teile, sub]) => `
-    <section class="karte">
-      <h2>${titel}</h2>
+  ${klapp("Aufteilung der Zugänge", `<div class="donut-raster">${blocks.map(([titel, basis, teile, sub]) => `
+    <div class="donut-block">
+      <h3>${titel}</h3>
       <div class="donut-wrap">${donut(teile, basis, titel)}
         <table class="donut-tab num"><tbody>${teile.map(([n, v, c]) => `<tr><td><span class="farbe" style="background:${c}"></span>${n}</td><td>${basis ? PROZ.format(v / basis) : "–"}</td><td>${eur0(v)}</td></tr>`).join("")}</tbody></table>
       </div>
       ${sub ? `<div class="hinweis" style="margin-top:6px">${sub} (${eur0(basis)} / Monat)</div>` : ""}
-    </section>`).join("")}
-  </div>
-  <section class="karte" style="margin-top:12px">
-    <h2>Größte Abgänge (pro Monat)</h2>
-    <ul class="liste">${top.map((p) => `<li><button class="zeile" data-edit="${p.id}"><div class="zeile-haupt">
+    </div>`).join("")}
+  </div><p class="hinweis" style="margin:10px 0 0">Jährliche Kosten sind anteilig auf den Monat umgelegt. Sparraten zählen zu den Abgängen.</p>`)}
+  ${klapp("Größte Abgänge", `<ul class="liste">${top.map((p) => `<li><button class="zeile" data-edit="${p.id}"><div class="zeile-haupt">
       <div class="zeile-titel">${esc(p.bezeichnung)}</div>
       <div class="balken"><span style="width:${(monatswert(p) / maxTop) * 100}%"></span></div></div>
-      <div class="zeile-betrag"><div class="b1 num">${eur(monatswert(p))}</div></div></button></li>`).join("")}</ul>
-  </section>
-  <section class="karte">
-    <h2>Abgänge nach Verursacher (pro Monat)</h2>
-    <table class="rechnung num"><tbody>${Object.entries(ver).sort((a, b) => b[1] - a[1]).map(([n, v]) => `<tr><td>${esc(n)}</td><td>${eur(v)}</td><td>${eur0(v * 12)}</td></tr>`).join("")}</tbody></table>
-  </section>`;
+      <div class="zeile-betrag"><div class="b1 num">${eur(monatswert(p))}</div></div></button></li>`).join("")}</ul>`, "pro Monat")}
+  ${klapp("Abgänge nach Verursacher", `<table class="rechnung num"><tbody>${Object.entries(ver).sort((a, b) => b[1] - a[1]).map(([n, v]) => `<tr><td>${esc(n)}</td><td>${eur(v)}</td><td>${eur0(v * 12)}</td></tr>`).join("")}</tbody></table>`, "Monat · Jahr")}
+  <p class="hinweis fuss">Berechnet direkt auf diesem Gerät aus euren Plandaten. Keine Anlage- oder Steuerberatung.</p>`;
 }
 
 function donut(teile, basis, titel) {
@@ -956,13 +967,12 @@ function donut(teile, basis, titel) {
 }
 
 /* ---------- Interaktion ---------- */
-function binde(main, tab) {
-  $$("[data-edit]", main).forEach((b) => b.addEventListener("click", () => formular(S.daten.posten.find((p) => p.id === b.dataset.edit))));
+function bindeWerkzeug(wz, tab) {
   if (tab === "posten") {
-    const suche = $("#suche");
-    suche.addEventListener("input", () => { S.filter.text = suche.value; LS.set("filter", S.filter); const pos = suche.selectionStart; render(); const s = $("#suche"); s.focus(); s.setSelectionRange(pos, pos); });
-    $$("[data-richtung]", main).forEach((b) => b.addEventListener("click", () => { S.filter.richtung = b.dataset.richtung; LS.set("filter", S.filter); render(); }));
-    $("#merkmal").addEventListener("change", (e) => { S.filter.merkmal = e.target.value; LS.set("filter", S.filter); render(); });
+    const suche = $("#suche", wz);
+    suche.addEventListener("input", () => { S.filter.text = suche.value; LS.set("filter", S.filter); render(true); });
+    $$("[data-richtung]", wz).forEach((b) => b.addEventListener("click", () => { S.filter.richtung = b.dataset.richtung; LS.set("filter", S.filter); render(); }));
+    $("#merkmal", wz).addEventListener("change", (e) => { S.filter.merkmal = e.target.value; LS.set("filter", S.filter); render(); });
   }
   if (tab === "kalender") {
     $("#kal-konto").addEventListener("change", (e) => { S.kalKonto = e.target.value; render(); });
@@ -970,10 +980,17 @@ function binde(main, tab) {
       const [y, mo, da] = String(e.target.value || "").split("-").map(Number);
       if (y) { S.kalDatum = new Date(y, mo - 1, da); render(); }
     });
-    $("[data-kal-heute]", main)?.addEventListener("click", () => { S.kalDatum = null; render(); });
+    $("[data-kal-heute]", wz)?.addEventListener("click", () => { S.kalDatum = null; render(); });
+    $$("[data-ansicht]", wz).forEach((b) => b.addEventListener("click", () => { LS.set("kalAnsicht", b.dataset.ansicht); render(); }));
+  }
+}
+function binde(main, tab) {
+  $$("[data-edit]", main).forEach((b) => b.addEventListener("click", () => formular(S.daten.posten.find((p) => p.id === b.dataset.edit))));
+  if (tab === "posten") {
+  }
+  if (tab === "kalender") {
     const svg = $("#linie");
     if (svg) linienHover(svg, kalenderAnsicht(kalender(S.kalKonto, S.kalJahr), LS.get("kalAnsicht", "gesamt")));
-    $$("[data-ansicht]", main).forEach((b) => b.addEventListener("click", () => { LS.set("kalAnsicht", b.dataset.ansicht); render(); }));
     $("[data-abgleich]", main)?.addEventListener("click", async () => {
       const k = kalender(S.kalKonto, S.kalJahr);
       const t = k.tage.find((x) => x.datum.getTime() === heute().getTime());
@@ -1217,7 +1234,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden (Daten &amp; App)</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.2</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.3</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1462,6 +1479,7 @@ async function start() {
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
 $("#btn-neu").addEventListener("click", () => S.daten && (aktuellerTab() === "vermoegen" ? vTypWaehlen() : formular(null)));
 $("#btn-einstellungen").addEventListener("click", () => S.daten && einstellungen());
+if (location.hash === "#auswertung") history.replaceState(null, "", "#uebersicht");
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !DEMO && S.daten && !$("#dlg").open) SPEICHER.laden().then(render).catch(() => {}); });
 if (!location.hash) history.replaceState(null, "", "#uebersicht");
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

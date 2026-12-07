@@ -527,14 +527,27 @@ const SPEICHER = {
     LS.set("cache", { daten: S.daten, zeit: Date.now() });
   },
   async suchen(tok) {
+    // Die OneDrive-Suche liefert den Ordnerpfad oft nicht mit – dann für jeden Treffer einzeln nachfragen.
     const name = dateipfad().split("/").pop() || "realcash-daten.json";
+    const h = { headers: { Authorization: "Bearer " + tok } };
     try {
-      const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root/search(q='${encodeURIComponent(name.replace(/'/g, "''"))}')?select=name,parentReference,file`, { headers: { Authorization: "Bearer " + tok } });
+      const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root/search(q='${encodeURIComponent(name.replace(/'/g, "''"))}')?select=id,name,parentReference,file,lastModifiedDateTime`, h);
       if (!res.ok) return null;
-      const treffer = (await res.json()).value.filter((i) => i.file && i.name === name && i.parentReference?.path?.includes("root:"));
-      if (!treffer.length) return null;
-      const ordner = decodeURIComponent(treffer[0].parentReference.path.split("root:")[1] || "").replace(/^\/+/, "");
-      return (ordner ? ordner + "/" : "") + name;
+      const treffer = (await res.json()).value
+        .filter((i) => i.file && i.name === name)
+        .sort((x, y) => String(y.lastModifiedDateTime).localeCompare(String(x.lastModifiedDateTime)));
+      for (const t of treffer) {
+        let pfad = t.parentReference?.path;
+        if (!pfad?.includes("root:")) {
+          const r = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(t.id)}?select=parentReference`, h);
+          if (!r.ok) continue;
+          pfad = (await r.json()).parentReference?.path;
+        }
+        if (!pfad?.includes("root:")) continue;
+        const ordner = decodeURIComponent(pfad.split("root:")[1] || "").replace(/^\/+/, "");
+        return (ordner ? ordner + "/" : "") + name;
+      }
+      return null;
     } catch { return null; }
   },
   async schreiben(neu, nurWennUnveraendert = true) {
@@ -1235,7 +1248,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden (Daten &amp; App)</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.4</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.5</p>
     </div>
   </form>`;
   const f = $("#eform");

@@ -523,6 +523,7 @@ const SPEICHER = {
     if (!res.ok) throw new Error("Datei konnte nicht geladen werden (" + res.status + ")");
     S.daten = normalisieren(await res.json());
     S.etag = m.eTag;
+    S.geladenUm = Date.now();
     LS.set("cache", { daten: S.daten, zeit: Date.now() });
   },
   async suchen(tok) {
@@ -1234,7 +1235,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden (Daten &amp; App)</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.3</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.4</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1483,6 +1484,38 @@ if (location.hash === "#auswertung") history.replaceState(null, "", "#uebersicht
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !DEMO && S.daten && !$("#dlg").open) SPEICHER.laden().then(render).catch(() => {}); });
 if (!location.hash) history.replaceState(null, "", "#uebersicht");
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+/* ---------- Automatisch aktuell halten ----------
+   Beim Zurückkehren in die App und alle 15 Minuten, solange sie offen ist:
+   Daten frisch aus OneDrive holen, nach Mitternacht neu rechnen und nach
+   einer neuen App-Version schauen. Nicht während ein Formular offen ist. */
+let rechenTag = heute().getTime();
+async function auffrischen(erzwingen = false) {
+  if (document.hidden || $("#dlg").open || !S.daten) return;
+  const neuerTag = heute().getTime() !== rechenTag;
+  rechenTag = heute().getTime();
+  try { (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+  if (DEMO) { if (neuerTag) render(); return; }
+  if (!erzwingen && !neuerTag && Date.now() - (S.geladenUm || 0) < 5 * 60 * 1000) return;
+  const vorher = JSON.stringify(S.daten);
+  try {
+    await SPEICHER.laden();
+    if (!neuerTag && JSON.stringify(S.daten) === vorher) return; // nichts Neues: Ansicht (aufgeklappte Karten, Scrollstand) bleibt
+    render(); status("Aktualisiert"); clearTimeout(status.t); status.t = setTimeout(() => { $("#status").textContent = standardStatus(); }, 1500); }
+  catch (e) { if (e instanceof NichtAngemeldet) zeigeLogin(); else if (neuerTag) render(); }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) auffrischen(); });
+addEventListener("focus", () => auffrischen());
+setInterval(() => { if (Date.now() - (S.geladenUm || 0) > 15 * 60 * 1000 || heute().getTime() !== rechenTag) auffrischen(true); }, 60 * 1000);
+// Neue App-Version übernommen → einmal neu laden (nicht beim allerersten Installieren)
+if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+  let neuGeladen = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (neuGeladen) return;
+    const los = () => { if ($("#dlg").open) { setTimeout(los, 5000); return; } neuGeladen = true; location.reload(); };
+    los();
+  });
+}
 start();
 
 // für Tests

@@ -188,6 +188,7 @@ function viewVermoegen() {
       <span style="--w:${(s.schulden / max) * 100}%;--c:var(--series-2)"></span>
     </div>
     <div class="aufteilung num"><span>Vermögensaufbau <b>${eur0(s.aufbau)}</b> / Monat</span><span>davon Tilgung <b>${eur0(s.tilgung)}</b></span><span>Sparraten <b>${eur0(s.sparen)}</b></span></div>
+    ${vListe(d).some((v) => v.schaetzung) ? `<p class="hinweis sz-legende" style="margin:10px 0 0"><span class="geschaetzt num">gelb</span> = geschätzter Wert, bitte bei Gelegenheit durch einen belegten Wert ersetzen.</p>` : ""}
     ${s.fehlt ? `<p class="hinweis" style="margin:10px 0 0">⚠ ${s.fehlt} Angaben fehlen noch – tippt auf die markierten Einträge. Bis dahin sind die Summen unvollständig.</p>` : ""}
   </section>
   ${imms.map((imm) => immobilieKarte(imm, d)).join("")}
@@ -204,7 +205,7 @@ function immobilieKarte(imm, d) {
     <button class="objekt-kopf" data-v-edit="${imm.id}">
       <span class="v-icon"><svg viewBox="0 0 24 24"><path d="${VTYP.immobilie.icon}"/></svg></span>
       <span class="objekt-titel"><b>${esc(imm.name)}</b><span class="chip">${vermietet ? "vermietet" : "selbst genutzt"}</span></span>
-      <span class="num ${fehlt ? "fehlt" : ""}">${fehlt ? "Wert fehlt" : eur0(r.wert)}</span>
+      <span class="num ${fehlt ? "fehlt" : imm.schaetzung ? "geschaetzt" : ""}">${fehlt ? "Wert fehlt" : eur0(r.wert)}</span>
     </button>
     <div class="objekt-zahlen num">
       <div><span>Restschuld</span><b>${eur0(r.schulden)}</b></div>
@@ -251,8 +252,8 @@ function vZeile(v, d) {
   }
   return `<li><button class="zeile" data-v-edit="${v.id}">
     <span class="v-icon klein"><svg viewBox="0 0 24 24"><path d="${VTYP[v.typ].icon}"/></svg></span>
-    <div class="zeile-haupt"><div class="zeile-titel">${titel}</div><div class="zeile-sub">${esc(sub) || VTYP[v.typ].name}</div></div>
-    <div class="zeile-betrag"><div class="b1 num ${fehlt ? "fehlt" : ""}">${wert}</div></div>
+    <div class="zeile-haupt"><div class="zeile-titel">${titel}${v.schaetzung && !fehlt ? `<span class="sz-chip">geschätzt</span>` : ""}</div><div class="zeile-sub">${esc(sub) || VTYP[v.typ].name}</div></div>
+    <div class="zeile-betrag"><div class="b1 num ${fehlt ? "fehlt" : v.schaetzung ? "geschaetzt" : ""}">${wert}</div></div>
   </button></li>`;
 }
 
@@ -304,6 +305,7 @@ function vFormular(alt, typNeu) {
         ${t === "kredit" ? geld("restschuld", "Restschuld", v.restschuld) + datumFeld("stichtag", "Stand vom", v.stichtag) + geld("zins", "Sollzins % p. a.", v.zins, "z. B. 1,85") + datumFeld("zinsbindungBis", "Zinsbindung bis", v.zinsbindungBis) + geld("nennbetrag", "Ursprüngl. Darlehen", v.nennbetrag, "–") : ""}
         ${t === "bauspar" ? geld("guthaben", "Guthaben", v.guthaben) + datumFeld("stichtag", "Stand vom", v.stichtag) + geld("bausparsumme", "Bausparsumme", v.bausparsumme) + geld("zins", "Guthabenzins % p. a.", v.zins, "z. B. 0,1") + geld("mindestProzent", "Mindestguthaben in %", v.mindestProzent, "40") : ""}
         ${t === "depot" ? geld("wert", "Wert", v.wert) + datumFeld("stichtag", "Stand vom", v.stichtag) : ""}
+        <div class="feld"><label for="v-schaetzung">Wert ist geschätzt <span class="sz-chip">gelb</span></label><input id="v-schaetzung" name="schaetzung" type="checkbox" ${v.schaetzung ? "checked" : ""} style="width:22px;height:22px"></div>
       </div>
       ${pr && pr.rate ? `<p class="vorschau num">${t === "kredit" ? `Rate aus Posten: ${eur(pr.rate)} / Monat${pr.Rheute != null ? ` · Restschuld heute ca. ${eur0(pr.Rheute)}` : ""}` : `Sparrate aus Posten: ${eur(pr.rate)} / Monat`}</p>` : ""}
       ${t === "kredit" ? `<p class="vorschau">Tipp: Restschuld, Zins und Zinsbindung stehen im Jahreskontoauszug der Bank. Bei Vorausdarlehen (nur Zinsen, Tilgung über Bausparvertrag) erkennt die App „tilgungsfrei“ automatisch.</p>` : ""}
@@ -335,6 +337,7 @@ function vFormular(alt, typNeu) {
       v[k] = roh ? n : null;
     }
     for (const k of ["stichtag", "zinsbindungBis", "wertDatum", "objekt", "notiz"]) if (fd.has(k)) v[k] = String(fd.get(k));
+    if (fd.has("schaetzung")) v.schaetzung = true; else delete v.schaetzung;
     if (!v.objekt) delete v.objekt;
     const neuerPosten = String(fd.get("neuerPosten") || "");
     dlg.close();

@@ -250,6 +250,8 @@ function saHtml(r) {
   th { font-weight: 500; color: #333; width: 34%; }
   td.b, td.r, th.r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   td.h { color: #666; font-size: 9pt; }
+  .sz { background: #fff3c4; } .sz-l { display: inline-block; width: 10px; height: 10px; background: #fff3c4; border: 1px solid #e0c060; vertical-align: -1px; margin-right: 4px; }
+  @media print { .sz, .sz-l { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
   table.liste th { width: auto; background: #f7f8fa; font-weight: 600; font-size: 9pt; }
   tr.summe td, tr.summe th { font-weight: 700; border-top: 1.5px solid #111; border-bottom: none; }
   .kasten { display: flex; gap: 8px; margin: 10px 0 4px; }
@@ -312,18 +314,18 @@ function saHtml(r) {
 <h2>4. Immobilienvermögen</h2>
 ${r.immo.length ? r.immo.map((x) => `
 <table class="liste">
-  <tr><th colspan="2">${esc(x.v.name)} – ${x.v.nutzung === "vermietet" ? "vermietet" : "selbst genutzt"}</th><th class="r">Wert ${x.v.wert != null ? eur(x.v.wert) : "–"}</th><th class="r">Miete/M ${eur(x.miete)}</th><th class="r"></th></tr>
+  <tr><th colspan="2">${esc(x.v.name)} – ${x.v.nutzung === "vermietet" ? "vermietet" : "selbst genutzt"}</th><th class="r${x.v.schaetzung ? " sz" : ""}">Wert ${x.v.wert != null ? eur(x.v.wert) : "–"}</th><th class="r">Miete/M ${eur(x.miete)}</th><th class="r"></th></tr>
   <tr><td><i>Darlehen</i></td><td><i>Zins · Zinsbindung</i></td><td class="r"><i>Rate/M</i></td><td class="r"><i>Restschuld</i></td><td class="r"><i>Stand</i></td></tr>
-  ${x.kredite.map((y) => `<tr><td>${esc(y.v.name)}</td><td>${prz(y.v.zins)} · ${dt(y.v.zinsbindungBis) || "–"}</td><td class="b">${eur(y.k.rate)}</td><td class="b">${e2(y.k.Rheute ?? y.v.restschuld)}</td><td class="r">heute*</td></tr>`).join("") || `<tr><td colspan="5">keine Darlehen</td></tr>`}
+  ${x.kredite.map((y) => `<tr><td>${esc(y.v.name)}</td><td>${prz(y.v.zins)} · ${dt(y.v.zinsbindungBis) || "–"}</td><td class="b">${eur(y.k.rate)}</td><td class="b${y.v.schaetzung ? " sz" : ""}">${e2(y.k.Rheute ?? y.v.restschuld)}</td><td class="r">heute*</td></tr>`).join("") || `<tr><td colspan="5">keine Darlehen</td></tr>`}
   ${x.v.notiz ? `<tr><td colspan="5" class="h">Wertansatz: ${esc(x.v.notiz)}</td></tr>` : ""}
 </table>`).join("") : "<p>Keine Immobilien erfasst.</p>"}
 
 <h2>5. Vermögen</h2>
 <table class="liste">
   <tr><th>Art</th><th>Bezeichnung</th><th class="r">Sparrate/M</th><th class="r">Wert</th></tr>
-  ${r.immo.map((x) => `<tr><td>Immobilie</td><td>${esc(x.v.name)}</td><td></td><td class="b">${e2(x.v.wert)}</td></tr>`).join("")}
-  ${r.bauspar.map((x) => `<tr><td>Bausparvertrag</td><td>${esc(x.v.name)}${x.v.bausparsumme ? ` · Summe ${eur0(x.v.bausparsumme)}` : ""}</td><td class="b">${eur(x.b.rate)}</td><td class="b">${e2(x.b.Gheute)}</td></tr>`).join("")}
-  ${r.depots.map((x) => `<tr><td>Wertpapiere</td><td>${esc(x.v.name)}</td><td class="b">${eur(x.p.rate)}</td><td class="b">${e2(x.p.Wheute)}</td></tr>`).join("")}
+  ${r.immo.map((x) => `<tr><td>Immobilie</td><td>${esc(x.v.name)}</td><td></td><td class="b${x.v.schaetzung ? " sz" : ""}">${e2(x.v.wert)}</td></tr>`).join("")}
+  ${r.bauspar.map((x) => `<tr><td>Bausparvertrag</td><td>${esc(x.v.name)}${x.v.bausparsumme ? ` · Summe ${eur0(x.v.bausparsumme)}` : ""}</td><td class="b">${eur(x.b.rate)}</td><td class="b${x.v.schaetzung ? " sz" : ""}">${e2(x.b.Gheute)}</td></tr>`).join("")}
+  ${r.depots.map((x) => `<tr><td>Wertpapiere</td><td>${esc(x.v.name)}</td><td class="b">${eur(x.p.rate)}</td><td class="b${x.v.schaetzung ? " sz" : ""}">${e2(x.p.Wheute)}</td></tr>`).join("")}
   ${sa.guthaben.map((g) => `<tr><td>Bank-/Sparguthaben</td><td>${esc(g.text)}${sa.guthabenStand ? ` · Stand ${dt(sa.guthabenStand)}` : ""}</td><td></td><td class="b">${e2(g.betrag)}</td></tr>`).join("")}
   ${sa.sonstVermoegen.map((g) => `<tr><td>Weiteres Vermögen</td><td>${esc(g.text)}</td><td></td><td class="b">${e2(g.betrag)}</td></tr>`).join("")}
   <tr class="summe"><td colspan="3">Summe Vermögen</td><td class="b">${eur(r.aktivaSumme)}</td></tr>
@@ -332,8 +334,8 @@ ${r.immo.length ? r.immo.map((x) => `
 <h2>6. Verbindlichkeiten</h2>
 <table class="liste">
   <tr><th>Art</th><th>Bezeichnung</th><th class="r">Rate/M</th><th class="r">Restschuld</th></tr>
-  ${r.immo.flatMap((x) => x.kredite.map((y) => `<tr><td>Immobiliendarlehen</td><td>${esc(y.v.name)}</td><td class="b">${eur(y.k.rate)}</td><td class="b">${e2(y.k.Rheute ?? y.v.restschuld)}</td></tr>`)).join("")}
-  ${r.kredOhne.map((y) => `<tr><td>Ratenkredit</td><td>${esc(y.v.name)}</td><td class="b">${eur(y.k.rate)}</td><td class="b">${e2(y.k.Rheute ?? y.v.restschuld)}</td></tr>`).join("")}
+  ${r.immo.flatMap((x) => x.kredite.map((y) => `<tr><td>Immobiliendarlehen</td><td>${esc(y.v.name)}</td><td class="b">${eur(y.k.rate)}</td><td class="b${y.v.schaetzung ? " sz" : ""}">${e2(y.k.Rheute ?? y.v.restschuld)}</td></tr>`)).join("")}
+  ${r.kredOhne.map((y) => `<tr><td>Ratenkredit</td><td>${esc(y.v.name)}</td><td class="b">${eur(y.k.rate)}</td><td class="b${y.v.schaetzung ? " sz" : ""}">${e2(y.k.Rheute ?? y.v.restschuld)}</td></tr>`).join("")}
   ${sa.sonstSchulden.map((g) => `<tr><td>Weitere</td><td>${esc(g.text)}</td><td></td><td class="b">${e2(g.betrag)}</td></tr>`).join("")}
   <tr class="summe"><td colspan="3">Summe Verbindlichkeiten</td><td class="b">${eur(r.passivaSumme)}</td></tr>
   <tr class="summe"><td colspan="3">Vermögen abzüglich Verbindlichkeiten</td><td class="b">${eur(r.aktivaSumme - r.passivaSumme)}</td></tr>
@@ -342,6 +344,6 @@ ${r.immo.length ? r.immo.map((x) => `
 <h2>7. Erklärung</h2>
 <p class="erkl">Ich/Wir versichere(n), alle vorstehenden Angaben nach bestem Wissen vollständig und wahrheitsgemäß gemacht zu haben. Gegen mich/uns wurden bisher keine Zwangsmaßnahmen (z. B. Gehaltspfändung, Zwangsversteigerung, Insolvenzverfahren) eingeleitet. Ich/Wir bin/sind meinen/unseren Zahlungsverpflichtungen bisher stets ordnungsgemäß nachgekommen.</p>
 <div class="unterschriften">${unterschrift}</div>
-<p class="fuss">* Restschulden zum heutigen Tag, fortgeschrieben ab dem letzten Kontoauszug mit vereinbarter Rate und Sollzins. Einnahmen und Ausgaben laut Haushaltsplanung (Real Cash), jährliche Beträge anteilig je Monat.</p>
+<p class="fuss"><span class="sz-l"></span>Gelb hinterlegt = geschätzter Wert (z. B. Kaufpreis bzw. Baukosten statt Gutachten, Depot nach Einzahlungen statt Kurswert).<br>* Restschulden zum heutigen Tag, fortgeschrieben ab dem letzten Kontoauszug mit vereinbarter Rate und Sollzins. Einnahmen und Ausgaben laut Haushaltsplanung (Real Cash), jährliche Beträge anteilig je Monat.</p>
 </body></html>`;
 }

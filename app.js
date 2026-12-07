@@ -107,21 +107,23 @@ function buchungen(jahr, d = S.daten) {
 
 const istJahresZahlung = (x) => x.p.richtung === "Abgang" && x.p.rhythmus === "jährlich";
 
-// Sicht auf den Kalender: "gesamt", "ohne" (ohne Jahresausgaben) oder "nur" (nur Jahresausgaben)
-const ANSICHTEN = [["gesamt", "Gesamt"], ["ohne", "Ohne Jahresausg."], ["nur", "Nur Jahresausg."]];
+// Sicht auf den Kalender: "gesamt" (alles), "jahr" (nur Jahresausgaben = Puffer) oder
+// "monat" (alles außer jährlichen Abgängen = absolutes Minimum). Alte Werte "nur"/"ohne" werden übernommen.
+const ANSICHTEN = [["gesamt", "Gesamt"], ["jahr", "Jahresausgaben"], ["monat", "Monatsausgaben"]];
+const ansichtNorm = (a) => ({ nur: "jahr", ohne: "monat" })[a] || (["jahr", "monat"].includes(a) ? a : "gesamt");
 function kalenderAnsicht(k, ansicht) {
-  if (ansicht !== "ohne" && ansicht !== "nur") return { ...k, ansicht: "gesamt" };
-  const nur = ansicht === "nur";
-  const zuf = { p: { bezeichnung: "Rücklage Jahresausgaben (Monatsanteil)" } };
+  ansicht = ansichtNorm(ansicht);
+  if (ansicht === "gesamt") return { ...k, ansicht };
+  const nur = ansicht === "jahr";
+  // Zerlegung: Kontostand (Gesamt) = Monatsausgaben-Bestand (Minimum) + Puffer Jahresausgaben
   const tage = k.tage.map((t) => {
     const posten = t.posten.filter((x) => (nur ? istJahresZahlung(x) : !istJahresZahlung(x)));
-    if (t.zufuehrung) posten.unshift({ ...zuf, betrag: nur ? t.zufuehrung : -t.zufuehrung });
     const rein = posten.reduce((s, x) => s + Math.max(0, x.betrag), 0), raus = posten.reduce((s, x) => s + Math.max(0, -x.betrag), 0);
-    return { datum: t.datum, posten, rein, raus, saldo: nur ? t.topf : t.frei };
+    return { datum: t.datum, posten, rein, raus, saldo: nur ? t.saldo - t.monat : t.monat };
   });
   let tief = Infinity, tiefTag = null;
   for (const t of tage) if (t.saldo < tief - 1e-9) { tief = t.saldo; tiefTag = t.datum; }
-  const start = nur ? k.topfStart : k.start - k.topfStart;
+  const start = nur ? k.start - k.monatStart : k.monatStart;
   return { ...k, ansicht, tage, start, tief, tiefTag, ende: tage[tage.length - 1].saldo - start };
 }
 
@@ -129,7 +131,12 @@ function kalenderAnsicht(k, ansicht) {
 // gewählte Bestand in den nächsten 12 Monaten nie unter 0 € fällt. Rechnet über den Jahreswechsel.
 function mindestbestand(konto, ansicht = "gesamt", d = S.daten) {
   const h = heute(), j = h.getFullYear();
-  const wert = (t) => (ansicht === "nur" ? t.topfRoh : ansicht === "ohne" ? t.saldoRoh - t.topfRoh : t.saldoRoh);
+  ansicht = ansichtNorm(ansicht);
+  if (ansicht === "jahr") {
+    const g = mindestbestand(konto, "gesamt", d), m = mindestbestand(konto, "monat", d);
+    return g && m ? { betrag: Math.max(0, g.betrag - m.betrag), kritisch: g.kritisch } : null;
+  }
+  const wert = (t) => (ansicht === "monat" ? t.monatRoh : t.saldoRoh);
   const k1 = kalender(konto, j, d), k2 = kalender(konto, j + 1, d);
   const ende1 = wert(k1.tage[k1.tage.length - 1]);
   const serie = [...k1.tage.map((t) => ({ datum: t.datum, roh: wert(t) })), ...k2.tage.map((t) => ({ datum: t.datum, roh: ende1 + wert(t) }))];
@@ -145,7 +152,7 @@ const langDatum = (dt) => dt.toLocaleDateString("de-DE", { day: "2-digit", month
 function kalender(konto, jahr, d = S.daten) {
   const b = buchungen(jahr, d).filter((x) => x.konto === konto);
   const tage = [];
-  let saldo = 0, min = 0, minTag = null, i = 0;
+  let saldo = 0, min = 0, minTag = null, i = 0, monat = 0, monatMin = 0;
   for (let t = new Date(jahr, 0, 1); t.getFullYear() === jahr; t.setDate(t.getDate() + 1)) {
     const tag = { datum: new Date(t), rein: 0, raus: 0, posten: [] };
     while (i < b.length && b[i].datum.getTime() === t.getTime()) {
@@ -155,6 +162,10 @@ function kalender(konto, jahr, d = S.daten) {
     }
     saldo += tag.rein - tag.raus;
     tag.saldoRoh = saldo;
+    // nur laufende Bewegungen (ohne jährliche Abgänge): das absolute Minimum
+    monat += tag.posten.filter((x) => !istJahresZahlung(x)).reduce((s, x) => s + x.betrag, 0);
+    tag.monatRoh = monat;
+    if (monat < monatMin - 1e-9) monatMin = monat;
     if (saldo < min - 1e-9) { min = saldo; minTag = tag.datum; }
     tage.push(tag);
   }
@@ -178,8 +189,9 @@ function kalender(konto, jahr, d = S.daten) {
     if (topf < topfMin) topfMin = topf;
   }
   const topfStart = Math.max(0, -topfMin);
-  for (const t of tage) { t.topf = topfStart + t.topfRoh; t.frei = t.saldo - t.topf; }
-  return { tage, sockel, minTag, start, manuell: typeof manuell === "number", tief, tiefTag, ende: saldo, zufuehrung, topfStart };
+  const monatStart = Math.max(0, -monatMin);
+  for (const t of tage) { t.topf = topfStart + t.topfRoh; t.frei = t.saldo - t.topf; t.monat = monatStart + t.monatRoh; }
+  return { tage, sockel, minTag, start, manuell: typeof manuell === "number", tief, tiefTag, ende: saldo, zufuehrung, topfStart, monatStart };
 }
 
 /* ---------- Empfehlungen (werden nur lokal aus den Plandaten berechnet) ---------- */
@@ -768,7 +780,8 @@ function viewKalender() {
   const heuteWert = k.tage.find((t) => t.datum.getTime() === heute().getTime())?.saldo;
   const istJetzt = j === new Date().getFullYear();
   const mind = istJetzt ? mindestbestand(konto, k.ansicht) : null;
-  const titel = { gesamt: "Kontostand", ohne: "Bestand ohne Jahresausgaben", nur: "Rücklage Jahresausgaben" }[k.ansicht];
+  const mindMonat = istJetzt && k.ansicht === "gesamt" ? mindestbestand(konto, "monat") : null;
+  const titel = { gesamt: "Kontostand", monat: "Bestand Monatsausgaben", jahr: "Puffer Jahresausgaben" }[k.ansicht];
   const monate = MONATE.map((name, m) => {
     const tage = k.tage.filter((t) => t.datum.getMonth() === m);
     const rein = tage.reduce((s, t) => s + t.rein, 0), raus = tage.reduce((s, t) => s + t.raus, 0);
@@ -793,13 +806,16 @@ function viewKalender() {
   <div class="segment ansicht" role="group" aria-label="Darstellung des Bestands">${ANSICHTEN.map(([w, t]) => `<button data-ansicht="${w}" aria-pressed="${k.ansicht === w}">${t}</button>`).join("")}</div>
   ${istJetzt && mind ? `<section class="karte heute-karte">
     <div class="hero-zeile">
-      <div class="hero-label">${{ gesamt: "Heute mindestens auf dem Konto", nur: "Heute mindestens in der Rücklage", ohne: "Heute mindestens frei verfügbar" }[k.ansicht]}</div>
+      <div class="hero-label">${{ gesamt: "Heute mindestens auf dem Konto", jahr: "Puffer für Jahresausgaben heute", monat: "Absolutes Minimum heute (Monatsausgaben)" }[k.ansicht]}</div>
       <span class="soll-datum num">${heute().toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}</span>
     </div>
     <div class="hero-wert num">${eur(mind.betrag)}</div>
     <div class="hero-sub">${mind.kritisch
       ? `Damit ${k.ansicht === "gesamt" ? esc(kurzKonto(konto)) : "dieser Bestand"} in den nächsten 12 Monaten nie unter 0 € fällt – engster Tag: <b>${langDatum(mind.kritisch)}</b>.`
       : "In den nächsten 12 Monaten kommt mehr herein als hinausgeht – es muss nichts vorgehalten werden."}</div>
+    ${mindMonat ? `<div class="aufteilung num"><span>Minimum Monatsausgaben <b>${eur0(mindMonat.betrag)}</b></span><span>Puffer Jahresausgaben <b>${eur0(Math.max(0, mind.betrag - mindMonat.betrag))}</b></span></div>` : ""}
+    ${k.ansicht === "monat" ? `<p class="hinweis" style="margin:10px 0 0">Nur die laufenden Zahlungen – ohne jährliche Abgänge. Liegt das Konto darunter, reicht es nicht einmal für den normalen Monat.</p>` : ""}
+    ${k.ansicht === "jahr" ? `<p class="hinweis" style="margin:10px 0 0">Was zusätzlich zum Minimum für die kommenden Jahresausgaben bereitliegen sollte – euer Puffer.</p>` : ""}
     <div class="heute-vergleich num">
       <div><span>Laut Plan heute</span><b class="${(heuteWert ?? 0) < 0 ? "neg" : ""}">${eur0(heuteWert ?? 0)}</b></div>
       <div><span>Puffer zum Minimum</span><b class="${(heuteWert ?? 0) - mind.betrag < -0.5 ? "neg" : "pos"}">${(heuteWert ?? 0) - mind.betrag >= 0 ? "+" : "−"}${eur0(Math.abs((heuteWert ?? 0) - mind.betrag))}</b></div>
@@ -816,17 +832,15 @@ function viewKalender() {
     <div class="hero-sub">${k.manuell
       ? (k.tief < 0 ? `<span class="neg">Achtung: Kontostand fällt am ${datumText(k.tiefTag)} auf ${eur(k.tief)}.</span> Benötigt wären ${eur(k.sockel)}.` : `Tiefster Stand: ${eur(k.tief)} am ${datumText(k.tiefTag)}.`)
       : (k.minTag ? `Damit sinkt das Konto nie unter 0 € – tiefster Punkt am ${datumText(k.minTag)}.` : "Das Konto rutscht in diesem Jahr nie ins Minus.")}</div>
-    <div class="aufteilung num"><span>davon Rücklage Jahresausgaben <b>${eur0(k0.topfStart)}</b></span><span>frei <b class="${k.start - k0.topfStart < 0 ? "neg" : ""}">${eur0(k.start - k0.topfStart)}</b></span></div>`
-    : k.ansicht === "nur" ? `
-    <div class="hero-label">Rücklage für Jahresausgaben am 01.01.${j}</div>
-    <div class="hero-wert num">${eur(k.start)}</div>
-    <div class="hero-sub">Jeden Monatsersten fließen ${eur(k0.zufuehrung)} hinzu, die Jahreszahlungen gehen ab. Mit diesem Startwert ist jede Jahreszahlung gedeckt${k.tiefTag ? ` – tiefster Stand am ${datumText(k.tiefTag)}` : ""}.</div>`
-    : `
-    <div class="hero-label">Bestand ohne Jahresausgaben am 01.01.${j}</div>
+    <div class="aufteilung num"><span>davon Minimum Monatsausgaben <b>${eur0(k0.monatStart)}</b></span><span>Puffer Jahresausgaben <b class="${k.start - k0.monatStart < 0 ? "neg" : ""}">${eur0(k.start - k0.monatStart)}</b></span></div>`
+    : k.ansicht === "jahr" ? `
+    <div class="hero-label">Puffer für Jahresausgaben am 01.01.${j}</div>
     <div class="hero-wert num ${k.start < 0 ? "neg" : ""}">${eur(k.start)}</div>
-    <div class="hero-sub">Kontostand abzüglich der Rücklage für Jahresausgaben – das frei verfügbare Geld. ${k.tief < -0.5
-      ? `<span class="neg">Fällt am ${datumText(k.tiefTag)}. auf ${eur(k.tief)}:</span> Hier wird auf die Rücklage zugegriffen.`
-      : `Tiefster Stand: ${eur(k.tief)} am ${datumText(k.tiefTag)}.`}</div>`}
+    <div class="hero-sub">Der Teil des Kontostands über dem Minimum für die Monatsausgaben. Die jährlichen Zahlungen werden daraus bezahlt${k.tiefTag ? ` – tiefster Stand am ${datumText(k.tiefTag)}` : ""}.</div>`
+    : `
+    <div class="hero-label">Minimum für Monatsausgaben am 01.01.${j}</div>
+    <div class="hero-wert num">${eur(k.start)}</div>
+    <div class="hero-sub">Absolutes Minimum: So viel braucht das Konto allein für die laufenden Zahlungen (ohne jährliche Abgänge)${k.tiefTag && k.start > 0.5 ? ` – engster Tag ${datumText(k.tiefTag)}` : ""}.</div>`}
     <div class="hero-sub num" style="margin-top:4px">Stand Jahresende: ${eur(k.tage[k.tage.length - 1].saldo)} (${k.ende >= 0 ? "+" : "−"}${eur(Math.abs(k.ende))} im Jahr)</div>
     ${!istJetzt && k.manuell && k.ansicht === "gesamt" ? `<button class="mini-btn" data-auto-start style="margin-top:8px">Wieder automatisch berechnen</button>` : ""}
   </section>
@@ -1200,7 +1214,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.8</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 1.9</p>
     </div>
   </form>`;
   const f = $("#eform");

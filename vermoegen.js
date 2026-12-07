@@ -109,7 +109,7 @@ function vorschlaegeAusPosten(d) {
   const neu = [], links = {};
   const bekannt = new Set(vListe(d).map((v) => v.name.toLowerCase()));
   const offen = d.posten.filter((p) => !p.verknuepft);
-  // Immobilien aus Adress-Präfixen ("Pestalozzistr. 41 - …")
+  // Immobilien aus Adress-Präfixen ("Musterstr. 1 - …")
   const objekte = {};
   for (const p of offen) {
     const pre = objektPraefix(p.bezeichnung);

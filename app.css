@@ -458,3 +458,10 @@ details.klapp > summary .mehr, .mehr.leise { margin-left: auto; color: var(--tex
 .soll .kachel { padding: 8px 10px; }
 .soll .kachel b { font-size: 17px; }
 .soll-wert { font-size: 30px; margin-bottom: 4px; }
+
+/* Wischen zwischen den Menüs */
+main { touch-action: pan-y pinch-zoom; }
+@keyframes rein-links { from { transform: translateX(36px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes rein-rechts { from { transform: translateX(-36px); opacity: .4; } to { transform: none; opacity: 1; } }
+main.rein-links { animation: rein-links .18s ease-out; }
+main.rein-rechts { animation: rein-rechts .18s ease-out; }

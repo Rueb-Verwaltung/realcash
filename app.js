@@ -1248,7 +1248,7 @@ function einstellungen() {
       <button type="button" class="knopf sekundaer" data-neu-laden>Neu laden (Daten &amp; App)</button>
       <button type="button" class="knopf gefahr" data-abmelden>Abmelden</button>`}
       ${DEMO ? `<button type="button" class="knopf gefahr" data-demo-reset>Beispieldaten zurücksetzen</button>` : ""}
-      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.5</p>
+      <p class="vorschau">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."} · Version 2.6</p>
     </div>
   </form>`;
   const f = $("#eform");
@@ -1490,7 +1490,41 @@ async function start() {
   }
 }
 
-window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => {
+  render(); window.scrollTo(0, 0);
+  const main = $("#inhalt"), r = S.wischRichtung;
+  S.wischRichtung = null;
+  main.classList.remove("rein-links", "rein-rechts");
+  if (r && !matchMedia("(prefers-reduced-motion: reduce)").matches) { void main.offsetWidth; main.classList.add("rein-" + r); }
+});
+/* ---------- Wischen zwischen den Menüs ----------
+   Waagerecht über den Inhalt wischen: nach links = nächstes Menü, nach rechts = vorheriges.
+   Nicht am Bildschirmrand (Zurück-Geste des Handys), nicht auf Diagrammen und Eingabefeldern. */
+const TAB_REIHE = ["uebersicht", "posten", "kalender", "vermoegen"];
+(function wischen() {
+  const main = $("#inhalt");
+  let x0 = 0, y0 = 0, t0 = 0, aktiv = false;
+  main.addEventListener("touchstart", (e) => {
+    aktiv = false;
+    if (e.touches.length !== 1 || $("#dlg").open) return;
+    const t = e.touches[0];
+    if (t.clientX < 24 || t.clientX > innerWidth - 24) return;
+    if (e.target.closest("input, select, textarea, #linie, .donut-wrap, .tabelle-scroll")) return;
+    x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); aktiv = true;
+  }, { passive: true });
+  main.addEventListener("touchend", (e) => {
+    if (!aktiv) return;
+    aktiv = false;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - t0 > 700) return;
+    const j = TAB_REIHE.indexOf(aktuellerTab()) + (dx < 0 ? 1 : -1);
+    if (j < 0 || j >= TAB_REIHE.length) return;
+    S.wischRichtung = dx < 0 ? "links" : "rechts";
+    location.hash = "#" + TAB_REIHE[j];
+  }, { passive: true });
+  main.addEventListener("touchcancel", () => { aktiv = false; }, { passive: true });
+})();
+
 $("#btn-neu").addEventListener("click", () => S.daten && (aktuellerTab() === "vermoegen" ? vTypWaehlen() : formular(null)));
 $("#btn-einstellungen").addEventListener("click", () => S.daten && einstellungen());
 if (location.hash === "#auswertung") history.replaceState(null, "", "#uebersicht");

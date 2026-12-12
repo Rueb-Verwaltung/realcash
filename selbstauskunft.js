@@ -123,10 +123,8 @@ function saFormular() {
     <div class="feldgruppe sa-liste" data-liste="${name}">
       ${[...eintraege, {}].map((e, i) => `<div class="feld sa-zeile"><input name="${name}.${i}.text" placeholder="${esc(ph)}" value="${esc(e.text ?? "")}" aria-label="${esc(kopf)}"><input name="${name}.${i}.betrag" inputmode="decimal" placeholder="0 €" value="${esc(SA_ZAHL(e.betrag))}" aria-label="Betrag"></div>`).join("")}
     </div>`;
-  const zuordnung = (i, wert) => `<div class="feld"><label for="sa-p${i}-z">Einkommen aus Posten von</label><select id="sa-p${i}-z" name="p${i}.zuordnung"><option value="">– wählen –</option>${d.listen.verursacher.filter((v) => v !== "Gemeinschaft").map((v) => `<option ${v === wert ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>`;
-  dlg.innerHTML = `<form id="saform" novalidate>
-    <div class="blatt-kopf"><button type="button" class="text-btn" data-zu>Abbrechen</button><h2 id="dlg-titel">Selbstauskunft</h2><button type="submit" class="text-btn">Sichern</button></div>
-    <div class="blatt-inhalt">
+  const zuordnung = (i, wert) => `<div class="feld"><label for="sa-p${i}-z">Einkommen aus Posten von</label><select id="sa-p${i}-z" name="p${i}.zuordnung"><option value="">wählen</option>${d.listen.verursacher.filter((v) => v !== "Gemeinschaft").map((v) => `<option ${v === wert ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>`;
+  blattOeffnen(blattHtml("Persönliche Angaben", `
       <p class="vorschau" style="margin-top:0">Einnahmen, Ausgaben, Immobilien, Kredite, Bausparverträge und Depots kommen automatisch aus der App. Hier ergänzt ihr nur, was die App nicht kennt. Gespeichert wird ausschließlich in eurer OneDrive-Datei.</p>
       ${sa.personen.map((p, i) => `
       <div class="gruppen-titel">Antragsteller ${i + 1}${saName(p) ? ` · ${esc(saName(p))}` : ""}</div>
@@ -151,10 +149,8 @@ function saFormular() {
       <p class="vorschau">Leere Zeilen werden ignoriert. Nach dem Sichern erscheint jeweils eine neue leere Zeile.</p>
       <div class="gruppen-titel">Unterschrift</div>
       <div class="feldgruppe">${feld("s", ["ort", "Ort für Ort, Datum"], sa.ort ?? sa.adresse.ort)}</div>
-    </div>
-  </form>`;
+    `, LEISTE_SICHERN, "saform"));
   const f = $("#saform");
-  $("[data-zu]", f).addEventListener("click", () => dlg.close());
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     const neu = saDaten(d);
@@ -187,30 +183,24 @@ function saFormular() {
     await aendern((x) => { x.selbstauskunft = neu; });
     saDialog();
   });
-  dlg.showModal();
 }
 
 /* ---------- Übersicht & Erzeugen ---------- */
 function saDialog() {
   const r = saRechnung(), dlg = $("#dlg");
-  dlg.innerHTML = `<div>
-    <div class="blatt-kopf"><button type="button" class="text-btn" data-zu>Schließen</button><h2 id="dlg-titel">Selbstauskunft</h2><span style="width:64px"></span></div>
-    <div class="blatt-inhalt">
-      <section class="karte" style="margin:0 0 14px">
-        <div class="hero-label">Vermögen netto laut App</div>
-        <div class="hero-wert num">${eur0(r.aktivaSumme - r.passivaSumme)}</div>
-        <div class="aufteilung num"><span>Einnahmen <b>${eur0(r.einnahmen)}</b>/M</span><span>Ausgaben <b>${eur0(r.ausgaben)}</b>/M</span></div>
+  blattOeffnen(blattHtml("Selbstauskunft", `
+      <section class="karte">
+        <span class="pegel-label">Vermögen netto laut App</span>
+        <div class="pegel-wert num">${eur0(r.aktivaSumme - r.passivaSumme)}</div>
+        <p class="hinweis num">Einnahmen ${eur0(r.einnahmen)} · Ausgaben ${eur0(r.ausgaben)} im Monat</p>
       </section>
       ${r.fehlt.length ? `<p class="vorschau"><b>Noch offen:</b> ${r.fehlt.map(esc).join(" · ")}</p>` : `<p class="vorschau">Alle Angaben vorhanden.</p>`}
-      <button type="button" class="knopf sekundaer" data-sa-bearbeiten>Persönliche Angaben bearbeiten</button>
-      <button type="button" class="knopf primaer" data-sa-drucken>Drucken / als PDF sichern</button>
-      <button type="button" class="knopf sekundaer" data-sa-teilen>Als Datei teilen</button>
-      <p class="vorschau">Stichtag heute. Restschulden und Guthaben werden ab eurem letzten Stand mit Rate und Zins fortgeschrieben – vor der Abgabe bitte mit aktuellen Auszügen abgleichen.</p>
+      <div class="hw-aktionen" style="margin:12px 0 0"><button type="button" class="knopf-klein" data-sa-bearbeiten>Persönliche Angaben</button><button type="button" class="knopf-klein" data-sa-teilen>Als Datei teilen</button></div>
+      <p class="vorschau">Stichtag heute. Restschulden und Guthaben werden ab eurem letzten Stand mit Rate und Zins fortgeschrieben. Vor der Abgabe bitte mit aktuellen Auszügen abgleichen.</p>
       <iframe class="sa-vorschau" title="Vorschau Selbstauskunft"></iframe>
-    </div></div>`;
+`, `<button type="button" class="knopf" data-zu>Schließen</button><button type="button" class="knopf primaer" data-sa-drucken>Drucken / PDF</button>`, "saansicht"));
   const html = saHtml(r);
   $(".sa-vorschau", dlg).srcdoc = html;
-  $("[data-zu]", dlg).addEventListener("click", () => dlg.close());
   $("[data-sa-bearbeiten]", dlg).addEventListener("click", () => saFormular());
   $("[data-sa-drucken]", dlg).addEventListener("click", () => {
     const fr = $(".sa-vorschau", dlg);
@@ -218,7 +208,6 @@ function saDialog() {
     catch { const w = window.open("", "_blank"); w.document.write(html); w.document.close(); w.print(); }
   });
   $("[data-sa-teilen]", dlg).addEventListener("click", () => teilenOderLaden(`Selbstauskunft ${isoHeute()}.html`, new Blob([html], { type: "text/html" }), "text/html"));
-  if (!dlg.open) dlg.showModal();
 }
 
 /* ---------- Die Auskunft als druckfertige Seite ---------- */

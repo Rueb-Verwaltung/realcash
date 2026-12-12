@@ -2,10 +2,21 @@
 
 Haushaltsplanung als Web-App für das Handy, abgeleitet aus der Excel „Real Cash“.
 
-- **Übersicht:** Real Cash pro Monat und Jahr, Rechnung, Jahresausgaben, nötiger Startbestand, nächste Zahlungen
-- **Posten:** alle Zu- und Abgänge mit Suche, Filtern und Eingabemaske
-- **Kalender:** Kontostand im Jahresverlauf je Konto; der Startbestand zum 01.01. wird automatisch berechnet
-- **Auswertung:** Quoten Kosten/Sparen und fix/variabel, größte Abgänge
+- **Heute:** wie viel heute mindestens auf dem Konto sein muss (Pegel), Real Cash pro Monat, nächste Zahlungen, Hinweise, Auswertung
+- **Plan:** alle Zu- und Abgänge mit Suche, Filtern und Eingabemaske
+- **Kalender:** Kontostand im Jahresverlauf je Konto, Mindestbestand für jeden Tag, Abgleich mit dem echten Kontostand
+- **Vermögen:** Immobilien, Kredite, Bausparverträge, Depots; Werte als belegt oder geschätzt markiert
+- **Mehr:** Planung, Darstellung, Excel-Export, Selbstauskunft, Sicherung
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `kern.js` | alle Berechnungen (ohne Oberfläche) |
+| `speicher.js` | Anmeldung bei Microsoft, Lesen/Schreiben im OneDrive, tägliche Sicherung vor dem ersten Speichern |
+| `export.js` | Excel im Aufbau der ursprünglichen Tabelle |
+| `selbstauskunft.js` | Selbstauskunft für Bank oder Vermieter |
+| `ui.js`, `app.css` | Oberfläche; Gestaltung siehe `DESIGN.md` |
 
 ## Datenschutz
 

@@ -13,7 +13,7 @@
       else if (t === "hell") document.documentElement.setAttribute("data-theme", "light");
     })();
   </script>
-  <meta name="theme-color" content="#111214">
+  <meta name="theme-color" content="#11272f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -22,55 +22,42 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="app.css?v=19">
+  <link rel="preload" href="fonts/barlow-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css?v=30">
 </head>
 <body>
   <header class="kopf">
-    <div class="kopf-links">
-      <span class="logo" role="img" aria-label="Logo"></span>
-      <div class="kopf-titel">
-        <h1>Real Cash</h1>
-        <span id="status" class="status" aria-live="polite"></span>
-      </div>
-    </div>
+    <span class="logo" role="img" aria-label="Real Cash"></span>
+    <h1 id="titel">Real Cash</h1>
+    <span id="stand" class="stand num"></span>
   </header>
 
   <main id="inhalt" tabindex="-1"></main>
-  <div id="werkzeug" class="werkzeug" hidden></div>
 
-  <button id="btn-neu" class="fab" aria-label="Neuen Posten anlegen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
-  </button>
-
-  <nav class="tabs" aria-label="Hauptmenü">
-    <a href="#uebersicht" data-tab="uebersicht">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg>
-      <span>Übersicht</span>
-    </a>
-    <a href="#posten" data-tab="posten">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v2H4V6Zm4 0h12v2H8V6Zm-4 5h2v2H4v-2Zm4 0h12v2H8v-2Zm-4 5h2v2H4v-2Zm4 0h12v2H8v-2Z"/></svg>
-      <span>Posten</span>
-    </a>
-    <a href="#kalender" data-tab="kalender">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v17H4V4h3V2Zm11 7H6v10h12V9Z"/></svg>
-      <span>Kalender</span>
-    </a>
-    <a href="#vermoegen" data-tab="vermoegen">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8v2h20V8L12 3ZM4 12v6h3v-6H4Zm6.5 0v6h3v-6h-3ZM17 12v6h3v-6h-3ZM2 20v2h20v-2H2Z"/></svg>
-      <span>Vermögen</span>
-    </a>
-    <button type="button" id="btn-einstellungen" data-tab="einstellungen">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm8.1-2.4.04-1.1-.04-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.5 3h-4l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.04 1.1.04 1.1-2 1.6 2 3.4 2.4-1c.6.4 1.2.8 1.9 1.1l.4 2.6h4l.4-2.6c.7-.3 1.3-.7 1.9-1.1l2.4 1 2-3.4-2-1.6Z"/></svg>
-      <span>Einstellungen</span>
+  <div class="unten" id="unten">
+    <div id="meldung" class="meldung" role="status" aria-live="polite"></div>
+    <button id="plus" class="plus" type="button" aria-label="Neuen Posten anlegen" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
     </button>
-  </nav>
+    <div id="werkzeug" class="werkzeug" hidden></div>
+    <nav class="nav" aria-label="Bereiche">
+      <a href="#heute" data-b="heute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M7 6h3.5M7 9.5h2M7 13h3.5M7 16.5h2M13 15.5c1.3-.9 2.7-.9 4 0s2.7.9 4 0M13 19.5c1.3-.9 2.7-.9 4 0s2.7.9 4 0"/></svg><span>Heute</span></a>
+      <a href="#plan" data-b="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span>Plan</span></a>
+      <a href="#kalender" data-b="kalender"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16V20H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4"/></svg><span>Kalender</span></a>
+      <a href="#vermoegen" data-b="vermoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4.5l8.5 6.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg><span>Vermögen</span></a>
+      <a href="#mehr" data-b="mehr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg><span>Mehr</span></a>
+    </nav>
+  </div>
 
   <dialog id="dlg" class="blatt" aria-labelledby="dlg-titel"></dialog>
+  <dialog id="dlg2" class="blatt klein"></dialog>
   <div id="tooltip" class="tooltip" role="status" hidden></div>
 
-  <script src="config.js?v=19"></script>
-  <script src="vermoegen.js?v=19"></script>
-  <script src="selbstauskunft.js?v=19"></script>
-  <script src="app.js?v=19"></script>
+  <script src="config.js?v=30"></script>
+  <script src="kern.js?v=30"></script>
+  <script src="speicher.js?v=30"></script>
+  <script src="export.js?v=30"></script>
+  <script src="selbstauskunft.js?v=30"></script>
+  <script src="ui.js?v=30"></script>
 </body>
 </html>

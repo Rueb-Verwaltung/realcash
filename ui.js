@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.2";
+const VERSION = "3.3";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {

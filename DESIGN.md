@@ -82,3 +82,7 @@ Die Standardansicht ist dunkel: Die App wird meist abends auf dem Sofa angesehen
 - kein Verlaufstext, keine Glas-Effekte, keine farbigen Seitenstreifen an Karten;
 - keine Eyebrow-Labels über Überschriften;
 - Rot nur für die Marke und echte Warnungen.
+
+## Verbund
+
+Kalender und Startseite kennzeichnen Personen mit Farben (Peter blau, Jana grün, Kinder gelb, Familie violett, Geburtstag pink); Regel im Kalender-Repo, `DESIGN.md`. Diese Farben gelten nur dort. In Real Cash bleibt Grün = Zugang, Gelb = geschätzt, Rot = Marke/Warnung.

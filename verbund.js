@@ -1,0 +1,58 @@
+/* Real Cash – Verbund mit der Rüb-Startseite und der monatlichen Sicherung.
+   Eigenständig: Ohne diese Datei läuft Real Cash unverändert weiter.
+   1. Täglich und nach jedem Speichern: „Rüb Cockpit/realcash.json“ (Format „rueb-cockpit“ 1) mit den
+      jährlichen Zahlungen der nächsten 14 Tage und wichtigen Hinweisen. Monatliche Zahlungen bleiben
+      draußen, sie sind Routine und würden die Tagesansicht überfluten.
+   2. Einmal im Monat: Excel unter festem Namen „Export/Real Cash aktuell.xlsx“ neben der Datendatei,
+      damit Power Automate sie sichern kann. */
+"use strict";
+
+const VERBUND = {
+  cockpitPfad: "Rüb Cockpit/realcash.json",
+  tage: 14,
+  iso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; },
+  async put(pfad, body, typ) {
+    const tok = await AUTH.token();
+    if (!tok) return;
+    const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${pfad.split("/").filter(Boolean).map(encodeURIComponent).join("/")}:/content`;
+    const res = await fetch(url, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": typ }, body });
+    if (!res.ok) throw new Error("OneDrive meldet " + res.status);
+  },
+  cockpit(d = S.daten) {
+    const h = heute(), bis = new Date(h); bis.setDate(bis.getDate() + this.tage);
+    const e = zahlungenZwischen(h, bis, d).filter((b) => b.p.rhythmus !== "monatlich").map((b) => ({
+      id: `${b.p.id || b.p.bezeichnung}@${this.iso(b.datum)}`, art: "zahlung", titel: b.p.bezeichnung, datum: this.iso(b.datum),
+      betragText: eur(b.betrag), bereich: kurzKonto(b.konto), person: "",
+    }));
+    for (const x of empfehlungen(d).filter((x) => x.stufe === "wichtig")) {
+      e.push({ id: "hinweis-" + x.id, art: "hinweis", titel: x.titel, datum: this.iso(h), person: "" });
+    }
+    e.sort((a, b) => a.datum.localeCompare(b.datum));
+    return { format: "rueb-cockpit", version: 1, modul: "realcash", name: "Real Cash", link: "https://rueb-verwaltung.github.io/realcash/",
+      stand: new Date().toISOString(), tage: this.tage, eintraege: e };
+  },
+  async cockpitSchreiben() {
+    await this.put(this.cockpitPfad, JSON.stringify(this.cockpit(), null, 1), "application/json");
+    LS.set("verbundTag", this.iso(heute()));
+  },
+  async excelSchreiben() {
+    const monat = this.iso(heute()).slice(0, 7);
+    if (LS.get("excelMonat", "") === monat) return false;
+    const ordner = dateipfad().split("/").slice(0, -1);
+    await this.put([...ordner, "Export", "Real Cash aktuell.xlsx"].join("/"), await excelErzeugen(), XLSX_TYP);
+    LS.set("excelMonat", monat);
+    return true;
+  },
+  // Beim Start: Cockpit einmal am Tag, Excel einmal im Monat. Fehler stören die App nicht.
+  async start() {
+    if (DEMO || !S.daten) return;
+    try { if (LS.get("verbundTag", "") !== this.iso(heute())) await this.cockpitSchreiben(); } catch (e) { console.warn("Cockpit", e); }
+    try { await this.excelSchreiben(); } catch (e) { console.warn("Excel-Export", e); }
+  },
+  // Nach dem Speichern: Cockpit kurz danach neu schreiben
+  bald() {
+    if (DEMO) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.cockpitSchreiben().catch((e) => console.warn("Cockpit", e)), 4000);
+  },
+};

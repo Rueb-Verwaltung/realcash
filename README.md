@@ -38,3 +38,9 @@ Ohne eingetragene `clientId` in `config.js` läuft die App im Demo-Modus mit Bei
 3. **Daten** – die Datei `realcash-daten.json` in den OneDrive-Ordner `Real Cash App` legen
    (oder in der App über „Datei importieren“ hochladen). Der Speicherort lässt sich in den Einstellungen ändern.
 4. **Auf dem iPhone** – Seite in Safari öffnen → Teilen → **Zum Home-Bildschirm**.
+
+## Verbund (ab 3.4, Datei `verbund.js`)
+
+- **Tagesansicht:** täglich und nach jedem Speichern schreibt Real Cash `Rüb Cockpit/realcash.json` (jährliche Zahlungen der nächsten 14 Tage, wichtige Hinweise) für die Rüb-Startseite.
+- **Excel für die Sicherung:** einmal im Monat `Export/Real Cash aktuell.xlsx` neben der Datendatei. Power Automate archiviert sie monatlich.
+- Ohne `verbund.js` läuft Real Cash unverändert, das Modul bleibt also trennbar.

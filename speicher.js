@@ -177,6 +177,7 @@ const SPEICHER = {
     const m = await res.json();
     S.etag = m.eTag; S.daten = neu; S.geladen = JSON.stringify(neu, null, 1);
     LS.set("cache", { daten: neu, zeit: Date.now() });
+    if (typeof VERBUND !== "undefined") VERBUND.bald();
   },
 };
 

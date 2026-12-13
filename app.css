@@ -106,6 +106,10 @@ main.rein-rechts { animation: rein-r .2s cubic-bezier(.2, .7, .2, 1); }
 .punkt.wasser { background: var(--wasser); }
 .punkt.band { background: var(--band); }
 .punkt.marke { background: var(--marke); height: 3px; border-radius: 2px; }
+.punkt.ist { background: transparent; border: 2px solid var(--text); border-radius: 50%; }
+.pegel-ist { display: block; margin-top: 6px; font-size: 14px; color: var(--text-2); }
+.pegel-ist.ueber { color: var(--pos); }
+.pegel-ist.unter { color: var(--marke); font-weight: 600; }
 .pegel-svg { width: 64px; height: 100%; min-height: 210px; }
 .pegel-weitere { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
 .pegel-weitere b { color: var(--text); font-weight: 500; }

@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.0";
+const VERSION = "3.1";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -178,6 +178,12 @@ function viewHeute() {
   const naechste = zahlungenZwischen(h, bis, d);
   const summe30 = naechste.reduce((s, b) => s + (b.konto === konto ? b.betrag : 0), 0);
   const zeigeN = S.alleNext ? 99 : 5;
+  const ist = konto ? istStand(konto, d) : null;
+  const istMarke = ist ? mindestbestand(konto, "gesamt", d, ist.tag) : null;
+  const istAbstand = ist && istMarke ? ist.betrag - istMarke.betrag : null;
+  const morgen = new Date(h); morgen.setDate(morgen.getDate() + 1);
+  const jahrBis = new Date(h); jahrBis.setFullYear(jahrBis.getFullYear() + 1);
+  const naechsteJ = p && p.zufuehrung > 0.5 ? zahlungenZwischen(morgen, jahrBis, d).find((b) => b.konto === konto && istJahresZahlung(b)) : null;
 
   const pegelKarte = p ? `
   <a class="karte pegel-karte" href="#kalender" aria-label="Heute mindestens ${eur0(p.marke)} auf ${esc(kurzKonto(konto))}, zum Kalender">
@@ -189,12 +195,21 @@ function viewHeute() {
         <li><span><i class="punkt wasser"></i>Laut Plan heute</span><b class="${p.stand < 0 ? "neg" : ""}">${eur0(p.stand)}</b></li>
         <li><span><i class="punkt marke"></i>Marke (mindestens)</span><b>${eur0(p.marke)}</b></li>
         <li><span><i class="punkt band"></i>davon Monatsausgaben</span><b>${eur0(p.minimum)}</b></li>
+        ${ist ? `<li><span><i class="punkt ist"></i>Echt am ${datumText(ist.tag)}.</span><b>${eur0(ist.betrag)}</b></li>` : ""}
       </ul>
+      ${istAbstand != null ? `<span class="pegel-ist ${istAbstand >= -0.5 ? "ueber" : "unter"}">Echter Stand ${zahl0(istAbstand)} € ${istAbstand >= -0.5 ? "über" : "unter"} der Marke</span>` : ""}
       ${weitere.length ? `<div class="pegel-weitere num">${weitere.map(([x, v]) => `<span>${esc(kurzKonto(x))} laut Plan <b>${eur0(v.saldo)}</b></span>`).join("")}</div>` : ""}
     </div>
     ${pegelSvg(p)}
   </a>
-  ${p.manuell ? "" : `<p class="hinweis" style="margin:-4px 4px 12px">Der Plan rechnet mit dem nötigen Startbestand. Im Kalender könnt ihr den echten Kontostand eintragen.</p>`}` : "";
+  ${p.zufuehrung > 0.5 ? `<section class="karte">
+    <div class="karte-kopf"><h2>Rücklage Jahresausgaben</h2><span class="neben num">${eur0(p.zufuehrung)} im Monat</span></div>
+    <div class="kal-zahlen num">
+      <div class="kal-zahl"><span>Heute angespart laut Plan</span><b>${eur0(p.ruecklage)}</b></div>
+      ${naechsteJ ? `<div class="kal-zahl"><span>Nächste: ${esc(naechsteJ.p.bezeichnung)}, ${datumText(naechsteJ.datum)}.</span><b>${eur0(-naechsteJ.betrag)}</b></div>` : ""}
+    </div>
+    <p class="hinweis">Am Monatsersten fließt ein Zwölftel aller jährlichen Zahlungen in die Rücklage, auch über den Jahreswechsel. So ist das Geld da, wenn sie fällig werden.</p>
+  </section>` : ""}` : "";
 
   if (!d.posten.length) return { plus: "Neuen Posten anlegen", html: `<section class="karte">
     <h2>Willkommen bei Real Cash</h2>
@@ -435,6 +450,9 @@ function viewKalender() {
   const erklaerung = { gesamt: "Damit sind alle geplanten Zahlungen der folgenden zwölf Monate gedeckt.", monat: "Nur die laufenden Zahlungen ohne jährliche Abgänge.", jahr: "Was zusätzlich zum Minimum für die kommenden Jahresausgaben bereitliegen sollte." }[k.ansicht];
   const abstand = planWert - (mind?.betrag ?? 0);
   const iso = isoDatum(tag);
+  const ist = istStand(konto, d);
+  const istMarke = ist ? mindestbestand(konto, "gesamt", d, ist.tag) : null;
+  const istAbstand = ist && istMarke ? ist.betrag - istMarke.betrag : null;
 
   const monate = MONATE.map((name, m) => {
     const tage = k.tage.filter((t) => t.datum.getMonth() === m);
@@ -451,10 +469,9 @@ function viewKalender() {
   }).join("");
 
   const jahrKopf = k.ansicht === "gesamt"
-    ? [`${k.manuell ? "Eingetragener Anfangsbestand" : "Nötiger Startbestand"} am 01.01.${j}`, eur(k.start),
-      k.manuell
-        ? (k.tief < 0 ? `<span class="neg">Der Kontostand fällt am ${datumText(k.tiefTag)} auf ${eur(k.tief)}.</span> Nötig wären ${eur(k.sockel)}.` : `Tiefster Stand ${eur(k.tief)} am ${datumText(k.tiefTag)}.`)
-        : "Mit diesem Bestand am Jahresanfang rutscht das Konto im ganzen Jahr nie ins Minus."]
+    ? [`Laut Plan am 01.01.${j}`, eur(k.start),
+      `Der Plan läuft über den Jahreswechsel weiter und rutscht in den nächsten fünf Jahren nie ins Minus. Allein für ${j} wären am Jahresanfang ${eur(k.sockel)} nötig.` +
+      (k.tief < 0 ? ` <span class="neg">Tiefster Stand ${eur(k.tief)} am ${datumText(k.tiefTag)}.</span>` : ` Tiefster Stand ${eur(k.tief)} am ${datumText(k.tiefTag)}.`)]
     : k.ansicht === "jahr"
       ? [`Puffer für Jahresausgaben am 01.01.${j}`, eur(k.start), "Der Teil des Kontostands über dem Minimum für die Monatsausgaben."]
       : [`Minimum für Monatsausgaben am 01.01.${j}`, eur(k.start), "So viel braucht das Konto allein für die laufenden Zahlungen."];
@@ -479,10 +496,14 @@ function viewKalender() {
       <div class="kal-zahl"><span>davon Jahresausgaben</span><b>${eur0(Math.max(0, mind.betrag - mindMonat.betrag))}</b></div>` : ""}
     </div>
     ${k.ansicht === "gesamt" && istHeuteTag ? `
-    <p class="hinweis">${k.manuell ? "Der Plan rechnet mit eurem eingetragenen Kontostand." : "Der Plan rechnet mit dem nötigen Startbestand."}</p>
+    ${ist ? `<div class="kal-zahlen num ist-vergleich">
+      <div class="kal-zahl"><span>Echter Stand am ${datumText(ist.tag)}.</span><b>${eur0(ist.betrag)}</b></div>
+      ${istAbstand != null ? `<div class="kal-zahl"><span>Abstand zur Marke an dem Tag</span><b class="${istAbstand < -0.5 ? "neg" : "pos"}">${istAbstand >= -0.5 ? "+" : "−"}${zahl0(istAbstand)} €</b></div>` : ""}
+    </div>` : ""}
+    <p class="hinweis">Der echte Kontostand dient nur zum Vergleich. Der Plan rechnet weiter automatisch.</p>
     <div class="hw-aktionen" style="margin-top:10px">
-      <button class="knopf-klein primaer" data-abgleich>Echten Kontostand eintragen</button>
-      ${k.manuell ? `<button class="knopf-klein" data-auto-start>Wieder automatisch</button>` : ""}
+      <button class="knopf-klein primaer" data-abgleich>${ist ? "Neu eintragen" : "Echten Kontostand eintragen"}</button>
+      ${ist ? `<button class="knopf-klein" data-ist-weg>Entfernen</button>` : ""}
     </div>` : ""}
   </section>` : ""}
   <section class="karte">
@@ -610,16 +631,14 @@ function vZeile(v, d) {
 
 /* ---------- Mehr ---------- */
 function viewMehr() {
-  const d = S.daten, konto = hauptkonto(d), ab = d.einstellungen.anfangsbestand || {};
+  const d = S.daten, konto = hauptkonto(d);
   const design = LS.get("design", "dunkel");
   const eintrag = (attr, titel, sub = "", wert = "", cls = "") => `<button class="eintrag ${cls}" ${attr}>
     <span class="e-text">${titel}${sub ? `<span class="e-sub">${sub}</span>` : ""}</span>${wert ? `<span class="e-wert num">${wert}</span>` : ""}${cls === "gefahr" ? "" : ic("pfeil", "pfeil")}</button>`;
-  const anzahlAb = d.listen.konten.filter((k) => typeof ab[k] === "number").length;
   return { html: `
   <section class="gruppe"><h2>Planung</h2>
     ${eintrag("data-planung", "Hauptkonto", "Grundlage für Heute und die Hinweise", esc(kurzKonto(konto)))}
     ${eintrag("data-planung", "Rücklagen-Ziel", "", d.einstellungen.ruecklagenZiel ? eur0(d.einstellungen.ruecklagenZiel) : "keins")}
-    ${eintrag("data-planung", "Anfangsbestände", "Ohne Eintrag rechnet der Kalender den nötigen Startbestand", anzahlAb ? `${anzahlAb} eingetragen` : "automatisch")}
   </section>
   <section class="gruppe"><h2>Darstellung</h2>
     <div style="padding:6px 12px 12px"><div class="segment" role="group" aria-label="Darstellung">${[["dunkel", "Dunkel"], ["hell", "Hell"], ["automatisch", "Wie System"]].map(([w, t]) => `<button type="button" data-design="${w}" aria-pressed="${design === w}">${t}</button>`).join("")}</div></div>
@@ -641,28 +660,19 @@ function viewMehr() {
   <p class="fuss">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."}<br>Real Cash ${VERSION}</p>` };
 }
 function planungBlatt() {
-  const d = S.daten, konto = hauptkonto(d), ab = d.einstellungen.anfangsbestand || {};
+  const d = S.daten, konto = hauptkonto(d);
   blattOeffnen(blattHtml("Planung", `
     <div class="feldgruppe">
       <div class="feld"><label for="e-konto">Hauptkonto</label><select id="e-konto" name="konto">${d.listen.konten.map((k) => `<option value="${esc(k)}" ${k === konto ? "selected" : ""}>${esc(kurzKonto(k))}</option>`).join("")}</select></div>
       <div class="feld"><label for="e-ziel">Rücklagen-Ziel</label><input id="e-ziel" name="ziel" inputmode="decimal" placeholder="0 €" value="${zahlFeld(d.einstellungen.ruecklagenZiel || "")}"></div>
     </div>
-    <div class="gruppen-titel">Anfangsbestand am 01.01.</div>
-    <div class="feldgruppe">
-      ${d.listen.konten.map((k, i) => `<div class="feld"><label for="e-ab${i}">${esc(kurzKonto(k))}</label><input id="e-ab${i}" data-konto="${esc(k)}" name="ab" inputmode="decimal" placeholder="automatisch" value="${typeof ab[k] === "number" ? zahlFeld(ab[k]) : ""}"></div>`).join("")}
-    </div>
-    <p class="vorschau">Leer lassen: Der Kalender berechnet den nötigen Startbestand, damit das Konto nie unter 0 € fällt. Einfacher geht es im Kalender mit „Echten Kontostand eintragen“.</p>`, LEISTE_SICHERN, "pform"));
+    <p class="vorschau">Den Bestand am Jahresanfang berechnet Real Cash selbst, jahresübergreifend, sodass das Konto nie unter 0 € fällt.</p>`, LEISTE_SICHERN, "pform"));
   $("#pform").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = e.target, ziel = zahl(f.ziel.value), hk = f.konto.value, abn = {};
-    for (const i of $$("[name=ab]", f)) {
-      const n = zahl(i.value);
-      if (i.value.trim() && Number.isNaN(n)) { i.focus(); status("Betrag ungültig", true); return; }
-      if (i.value.trim()) abn[i.dataset.konto] = n;
-    }
+    const f = e.target, ziel = zahl(f.ziel.value), hk = f.konto.value;
     if (Number.isNaN(ziel)) { f.ziel.focus(); status("Betrag ungültig", true); return; }
     $("#dlg").close();
-    await aendern((x) => { x.einstellungen.ruecklagenZiel = ziel || 0; x.einstellungen.kalenderKonto = hk; x.einstellungen.anfangsbestand = abn; });
+    await aendern((x) => { x.einstellungen.ruecklagenZiel = ziel || 0; x.einstellungen.kalenderKonto = hk; });
   });
 }
 
@@ -917,18 +927,16 @@ function bindeInhalt(main, b) {
     klick(main, "[data-abgleich]", async () => {
       const konto = S.kalKonto;
       const ein = await eingabe("Echter Kontostand", { label: `${kurzKonto(konto)} heute`, modus: "zahl", ok: "Eintragen", platzhalter: "z. B. 7.250,00",
-        hinweis: "Den Stand aus der Banking-App eintragen, nach allen heutigen Buchungen. Der Plan rechnet ab dann mit eurem echten Geld." });
+        hinweis: "Den Stand aus der Banking-App eintragen, nach allen heutigen Buchungen. Er wird nur mit der Marke verglichen, der Plan bleibt automatisch." });
       if (ein == null || !ein.trim()) return;
-      const ist = zahl(ein);
-      const k = kalender(konto, heute().getFullYear());
-      const t = k.tage.find((x) => x.datum.getTime() === heute().getTime());
-      if (Number.isNaN(ist) || !t) { status("Betrag ungültig", true); return; }
-      const start = Math.round((ist - t.saldoRoh) * 100) / 100;
-      await aendern((x) => { x.einstellungen.anfangsbestand = { ...(x.einstellungen.anfangsbestand || {}), [konto]: start }; }, "Eingetragen");
+      const betrag = Math.round(zahl(ein) * 100) / 100;
+      if (Number.isNaN(betrag)) { status("Betrag ungültig", true); return; }
+      const datum = isoDatum(heute());
+      await aendern((x) => { x.einstellungen.istStand = { ...(x.einstellungen.istStand || {}), [konto]: { betrag, datum } }; }, "Eingetragen");
     });
-    klick(main, "[data-auto-start]", async () => {
+    klick(main, "[data-ist-weg]", async () => {
       const konto = S.kalKonto;
-      await aendern((x) => { const a = { ...(x.einstellungen.anfangsbestand || {}) }; delete a[konto]; x.einstellungen.anfangsbestand = a; }, "Automatisch");
+      await aendern((x) => { const a = { ...(x.einstellungen.istStand || {}) }; delete a[konto]; x.einstellungen.istStand = a; }, "Entfernt");
     });
   }
   if (b === "vermoegen") {

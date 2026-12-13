@@ -4,7 +4,7 @@ Haushaltsplanung als Web-App für das Handy, abgeleitet aus der Excel „Real Ca
 
 - **Heute:** wie viel heute mindestens auf dem Konto sein muss (Pegel), Real Cash pro Monat, nächste Zahlungen, Hinweise, Auswertung
 - **Plan:** alle Zu- und Abgänge mit Suche, Filtern und Eingabemaske
-- **Kalender:** Kontostand im Jahresverlauf je Konto, Mindestbestand für jeden Tag, Abgleich mit dem echten Kontostand
+- **Kalender:** Kontostand im Jahresverlauf je Konto, jahresübergreifend automatisch berechnet (nie unter 0 € in den nächsten fünf Jahren), Mindestbestand für jeden Tag, Rücklage für Jahresausgaben, echter Kontostand zum Vergleich
 - **Vermögen:** Immobilien, Kredite, Bausparverträge, Depots; Werte als belegt oder geschätzt markiert
 - **Mehr:** Planung, Darstellung, Excel-Export, Selbstauskunft, Sicherung
 

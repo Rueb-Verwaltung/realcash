@@ -134,11 +134,23 @@ function mindestbestand(konto, ansicht = "gesamt", d = S.daten, datum = heute())
 }
 const langDatum = (dt) => dt.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 
-// Kontenkalender: Tagessalden eines Kontos + benötigter Sockelbetrag
-function kalender(konto, jahr, d = S.daten) {
+// Kontenkalender (ab Version 3.1 jahresübergreifend).
+// kalenderRoh: Bewegungen eines Jahres, jede Reihe beginnt am 01.01. bei 0.
+//   saldoRoh = alle Zahlungen, monatRoh = ohne jährliche Abgänge,
+//   topfRoh  = Rücklage für Jahresausgaben: an jedem Monatsersten fließt der Monatsanteil
+//              aller jährlichen Abgänge hinein, die Jahreszahlungen gehen daraus ab.
+const PLAN_JAHRE = 5;           // so weit voraus darf weder Konto noch Rücklage ins Minus rutschen
+const _rohCache = new WeakMap(), _startCache = new WeakMap();
+function cacheFuer(map, d) { let c = map.get(d); if (!c) { c = new Map(); map.set(d, c); } return c; }
+
+function kalenderRoh(konto, jahr, d = S.daten) {
+  const c = cacheFuer(_rohCache, d), key = konto + "|" + jahr;
+  if (c.has(key)) return c.get(key);
   const b = buchungen(jahr, d).filter((x) => x.konto === konto);
+  const zufuehrung = d.posten.filter((p) => p.richtung === "Abgang" && p.rhythmus === "jährlich" && p.konto === konto)
+    .reduce((s, p) => s + p.betrag / intervall(p) / 12, 0);
   const tage = [];
-  let saldo = 0, min = 0, minTag = null, i = 0, monat = 0, monatMin = 0;
+  let saldo = 0, min = 0, minTag = null, i = 0, monat = 0, monatMin = 0, topf = 0, topfMin = 0;
   for (let t = new Date(jahr, 0, 1); t.getFullYear() === jahr; t.setDate(t.getDate() + 1)) {
     const tag = { datum: new Date(t), rein: 0, raus: 0, posten: [] };
     while (i < b.length && b[i].datum.getTime() === t.getTime()) {
@@ -148,36 +160,67 @@ function kalender(konto, jahr, d = S.daten) {
     }
     saldo += tag.rein - tag.raus;
     tag.saldoRoh = saldo;
-    // nur laufende Bewegungen (ohne jährliche Abgänge): das absolute Minimum
     monat += tag.posten.filter((x) => !istJahresZahlung(x)).reduce((s, x) => s + x.betrag, 0);
     tag.monatRoh = monat;
+    tag.zufuehrung = tag.datum.getDate() === 1 ? zufuehrung : 0;
+    tag.jahresZahlung = tag.posten.filter(istJahresZahlung).reduce((s, x) => s - x.betrag, 0);
+    topf += tag.zufuehrung - tag.jahresZahlung;
+    tag.topfRoh = topf;
     if (monat < monatMin - 1e-9) monatMin = monat;
     if (saldo < min - 1e-9) { min = saldo; minTag = tag.datum; }
+    if (topf < topfMin - 1e-9) topfMin = topf;
     tage.push(tag);
   }
-  const sockel = Math.max(0, -min);
-  const manuell = d.einstellungen.anfangsbestand?.[konto];
-  const start = typeof manuell === "number" ? manuell : sockel;
-  let tief = Infinity, tiefTag = null;
-  for (const t of tage) { t.saldo = t.saldoRoh + start; if (t.saldo < tief - 1e-9) { tief = t.saldo; tiefTag = t.datum; } }
+  const r = { tage, min, minTag, monatMin, topfMin, ende: saldo, topfEnde: topf, zufuehrung };
+  c.set(key, r);
+  return r;
+}
 
-  // Rücklage für Jahresausgaben: jeden Monatsersten fließt der Monatsanteil aller jährlichen
-  // Abgänge dieses Kontos hinein, die Jahreszahlungen gehen daraus ab. Der Startwert ist so
-  // bemessen, dass die Rücklage nie negativ wird. "Frei" = Kontostand minus Rücklage.
-  const zufuehrung = d.posten.filter((p) => p.richtung === "Abgang" && p.rhythmus === "jährlich" && p.konto === konto)
-    .reduce((s, p) => s + p.betrag / intervall(p) / 12, 0);
-  let topf = 0, topfMin = 0;
-  for (const t of tage) {
-    t.zufuehrung = t.datum.getDate() === 1 ? zufuehrung : 0;
-    t.jahresZahlung = t.posten.filter(istJahresZahlung).reduce((s, x) => s - x.betrag, 0);
-    topf += t.zufuehrung - t.jahresZahlung;
-    t.topfRoh = topf;
-    if (topf < topfMin) topfMin = topf;
+// Startwerte des laufenden Jahres: so bemessen, dass Kontostand und Rücklage in den
+// nächsten PLAN_JAHRE Jahren nie unter 0 € fallen (die Reihen laufen über den 31.12. weiter).
+function planStart(konto, d = S.daten) {
+  const c = cacheFuer(_startCache, d), R = heute().getFullYear(), key = konto + "|" + R;
+  if (c.has(key)) return c.get(key);
+  let off = 0, min = 0, topfOff = 0, topfMin = 0;
+  for (let j = R; j < R + PLAN_JAHRE; j++) {
+    const r = kalenderRoh(konto, j, d);
+    min = Math.min(min, off + r.min); off += r.ende;
+    topfMin = Math.min(topfMin, topfOff + r.topfMin); topfOff += r.topfEnde;
   }
-  const topfStart = Math.max(0, -topfMin);
-  const monatStart = Math.max(0, -monatMin);
-  for (const t of tage) { t.topf = topfStart + t.topfRoh; t.frei = t.saldo - t.topf; t.monat = monatStart + t.monatRoh; }
-  return { tage, sockel, minTag, start, manuell: typeof manuell === "number", tief, tiefTag, ende: saldo, zufuehrung, topfStart, monatStart };
+  const s = { R, saldo: Math.max(0, -min), topf: Math.max(0, -topfMin) };
+  c.set(key, s);
+  return s;
+}
+// Plan-Wert am 01.01. eines Jahres: Startwert des laufenden Jahres, fortgeschrieben bzw. zurückgerechnet
+function startImJahr(konto, jahr, d, feld) {
+  const p = planStart(konto, d), endeFeld = feld === "topf" ? "topfEnde" : "ende";
+  let s = p[feld];
+  if (jahr >= p.R) for (let j = p.R; j < jahr; j++) s += kalenderRoh(konto, j, d)[endeFeld];
+  else for (let j = jahr; j < p.R; j++) s -= kalenderRoh(konto, j, d)[endeFeld];
+  return s;
+}
+
+function kalender(konto, jahr, d = S.daten) {
+  const r = kalenderRoh(konto, jahr, d);
+  const sockel = Math.max(0, -r.min);               // nötig am 01.01., wenn nur dieses Jahr zählt
+  const start = startImJahr(konto, jahr, d, "saldo"); // laut Plan am 01.01. (jahresübergreifend)
+  const topfStart = startImJahr(konto, jahr, d, "topf");
+  const monatStart = Math.max(0, -r.monatMin);
+  let tief = Infinity, tiefTag = null;
+  for (const t of r.tage) {
+    t.saldo = t.saldoRoh + start;
+    t.monat = monatStart + t.monatRoh;
+    t.topf = topfStart + t.topfRoh;
+    t.frei = t.saldo - t.topf;
+    if (t.saldo < tief - 1e-9) { tief = t.saldo; tiefTag = t.datum; }
+  }
+  return { tage: r.tage, sockel, minTag: r.minTag, start, manuell: false, tief, tiefTag, ende: r.ende, zufuehrung: r.zufuehrung, topfStart, monatStart };
+}
+
+// Echter Kontostand (nur zum Vergleich, verändert den Plan nicht): {betrag, datum}
+function istStand(konto, d = S.daten) {
+  const x = d.einstellungen.istStand?.[konto];
+  return x && typeof x.betrag === "number" && x.datum ? { ...x, tag: new Date(x.datum + "T00:00:00") } : null;
 }
 
 /* ---------- Empfehlungen (werden nur lokal aus den Plandaten berechnet) ---------- */
@@ -197,11 +240,14 @@ function empfehlungen(d = S.daten) {
   const k = kalender(konto, jahr, d);
 
   // 1) Liquidität des Hauptkontos
-  if (k.manuell && k.tief < 0) {
-    add({ id: "minus", stufe: "wichtig", titel: `Konto rutscht am ${datumText(k.tiefTag)} ins Minus`,
-      text: `Mit dem eingetragenen Anfangsbestand fällt ${kurzKonto(konto)} auf ${eur(k.tief)}. Nötig wären ${eur(k.sockel)} am 01.01.${jahr}.`,
-      schluessel: Math.round(k.tief), aktionen: [["kalender", "", "Kalender ansehen"]] });
-  } else if (!k.manuell && k.sockel > 0) {
+  const ist = istStand(konto, d);
+  const istMarke = ist && mindestbestand(konto, "gesamt", d, ist.tag);
+  if (ist && istMarke && ist.betrag < istMarke.betrag - 0.5) {
+    add({ id: "ist-unter", stufe: "wichtig", titel: `Konto liegt ${eur0(istMarke.betrag - ist.betrag)} unter der Marke`,
+      text: `Am ${datumText(ist.tag)} standen ${eur(ist.betrag)} auf ${kurzKonto(konto)}. Für die geplanten Zahlungen der folgenden zwölf Monate wären an diesem Tag ${eur0(istMarke.betrag)} nötig gewesen.`,
+      schluessel: `${ist.datum}:${Math.round(ist.betrag)}`, aktionen: [["kalender", "", "Kalender ansehen"]] });
+  }
+  if (k.sockel > 0) {
     const tag = k.tage.find((t) => t.datum.getTime() === k.minTag?.getTime());
     const gross = (tag?.posten || []).filter((x) => x.betrag < 0).sort((a, b) => a.betrag - b.betrag).slice(0, 2).map((x) => x.p.bezeichnung);
     const ziel = d.einstellungen.ruecklagenZiel || 0;
@@ -209,8 +255,8 @@ function empfehlungen(d = S.daten) {
       titel: `${eur0(k.sockel)} Startbestand am 01.01. einplanen`,
       text: `Damit ${kurzKonto(konto)} nie unter 0 € fällt. Der Tiefpunkt liegt am ${datumText(k.minTag)}${gross.length ? ` (u. a. ${gross.join(", ")})` : ""}.` +
         (ziel && ziel < k.sockel ? ` Euer Rücklagen-Ziel von ${eur0(ziel)} liegt ${eur0(k.sockel - ziel)} darunter.` : "") +
-        ` Tipp: Im Kalender könnt ihr euren echten Kontostand eintragen – dann rechnet die App mit dem tatsächlichen Geld.`,
-      schluessel: Math.round(k.sockel), aktionen: [["kalender", "", "Kontostand abgleichen"]] });
+        (k.zufuehrung > 0.5 ? ` Für die Jahresausgaben dazu jeden Monat ${eur0(k.zufuehrung)} zurücklegen.` : ""),
+      schluessel: Math.round(k.sockel), aktionen: [["kalender", "", "Kalender ansehen"]] });
   }
 
   // 2) Wenig Luft im Monat → größte variable Kosten als Hebel
@@ -604,7 +650,7 @@ function pegel(konto, datum = heute(), d = S.daten) {
   if (!ges || !tag) return null;
   return {
     marke: ges.betrag, minimum: mon ? mon.betrag : 0, stand: tag.saldo, abstand: tag.saldo - ges.betrag,
-    manuell: k.manuell, kritisch: ges.kritisch, tag,
+    kritisch: ges.kritisch, tag, zufuehrung: k.zufuehrung, ruecklage: tag.topf,
   };
 }
 

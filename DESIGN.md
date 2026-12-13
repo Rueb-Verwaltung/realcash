@@ -21,23 +21,38 @@ Sonst gibt es keine Dekoration.
 
 ## Farben
 
+Seit Version 3.2 arbeitet die App mit **Schwarztönen statt Türkis**: Tinte auf Schwarz, leicht warm gebrochen, damit sie nicht blaustichig wirkt. Farbe kommt nur noch dort vor, wo sie etwas bedeutet:
+
+- **Rot** steht für die Marke und echte Warnungen.
+- **Grün** steht für Zugänge.
+- **Gelb** steht für geschätzte Werte.
+
+Aktionen (Plus-Knopf, „Sichern“, aktive Navigation) sind gebrochenes Weiß auf Schwarz bzw. im hellen Thema Schwarz auf Weiß.
+
 Die Farben sind als Tokens in `app.css` unter `:root` hinterlegt.
 
 | Token | Dunkel (Standard) | Hell | Rolle |
 |---|---|---|---|
-| `--grund` | #0B1D24 | #EDF2F1 | Hintergrund |
-| `--flaeche` | #11272F | #FFFFFF | Karten, Leisten |
-| `--flaeche-2` | #183541 | #F3F7F6 | Felder, gedrückte Segmente |
-| `--linie` | #25444F | #D3DEDD | Trennlinien |
-| `--text` | #E8F1F1 | #0E2329 | Text |
-| `--text-2` | #A3BBC0 | #48636A | Nebentext |
-| `--akzent` | #5CC8CE | #0D6B77 | Aktion, Wasserlinie |
-| `--wasser` | #1C5263 | #BFDFE3 | Wasserfüllung |
+| `--grund` | #0B0B0B | #F1F0ED | Hintergrund |
+| `--flaeche` | #151515 | #FFFFFF | Karten, Leisten |
+| `--flaeche-2` | #1F1F1F | #F6F5F2 | Felder, Kacheln |
+| `--linie` | #2E2E2E | #DCDAD5 | Trennlinien |
+| `--text` | #F2F1EE | #111111 | Text |
+| `--text-2` | #A9A7A2 | #5B5954 | Nebentext |
+| `--akzent` | #F2F1EE | #111111 | Aktion, Wasserlinie, Fokus |
+| `--wasser` | #444240 | #D4D2CD | Wasserfüllung (Graphit) |
+| `--band` | #6B6863 | #8E8B85 | Band Monatsausgaben |
 | `--marke` | #F2645F | #C42F2A | nur Mindestbestand und echte Warnungen |
-| `--pos` | #7FD8B2 | #17704D | Zugänge |
+| `--pos` | #86D39A | #1D7A3D | Zugänge |
 | `--schaetz` | #F2C94C | #7A5600 | geschätzte Werte (gelb) |
 
-Die Standardansicht ist dunkel: Die App wird meist abends auf dem Sofa angesehen. Wählbar sind außerdem „Hell“ und „Wie System“.
+Geprüfte Kontraste:
+- Text und Nebentext auf allen Flächen mindestens 6:1.
+- Marke auf Wasser mindestens 3,2:1.
+
+Der Punkt „Laut Plan heute“ in der Legende hat zusätzlich einen feinen Rand, damit er nicht nur über die Füllfarbe erkennbar ist.
+
+Die Standardansicht ist dunkel: Die App wird meist abends auf dem Sofa angesehen. Wählbar sind außerdem „Hell“ und „Wie System“. Das Logo bleibt in seiner Form und übernimmt die Aktionsfarbe. Die App-Icons auf dem Homescreen bleiben unverändert.
 
 ## Schrift
 

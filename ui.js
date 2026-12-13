@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.1";
+const VERSION = "3.2";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -1006,7 +1006,7 @@ function design() {
   else if (d === "hell") root.setAttribute("data-theme", "light");
   else root.removeAttribute("data-theme");
   const dunkel = d === "dunkel" || (d === "automatisch" && matchMedia("(prefers-color-scheme: dark)").matches);
-  $('meta[name="theme-color"]').setAttribute("content", dunkel ? "#11272f" : "#ffffff");
+  $('meta[name="theme-color"]').setAttribute("content", dunkel ? "#151515" : "#ffffff");
 }
 design();
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", design);

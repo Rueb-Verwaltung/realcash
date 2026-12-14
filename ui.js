@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.4";
+const VERSION = "3.5";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -593,6 +593,7 @@ function immobilieKarte(imm, d) {
       <tr class="summe"><td>= Cashflow</td><td class="${r.cashflow < 0 ? "neg" : ""}">${eur(r.cashflow)}</td></tr>
       </tbody></table><p class="hinweis">Vor Steuern und ohne Instandhaltungsrücklage. Betriebskosten sind die mit dem Objekt verknüpften Posten.</p></details>` : ""}
     <ul class="liste" style="margin-top:4px">${[...r.kredite.map((x) => x.v), ...r.bauspar.map((x) => x.v)].map((v) => vZeile(v, d)).join("")}</ul>
+    ${DEMO ? "" : `<button type="button" class="mehr-knopf" data-register="${imm.id}">${imm.register ? "Excel-Register öffnen" : "Excel-Register verknüpfen"}</button>`}
   </section>`;
 }
 function vZeile(v, d) {
@@ -941,6 +942,7 @@ function bindeInhalt(main, b) {
   }
   if (b === "vermoegen") {
     klick(main, "[data-v-edit]", (el) => vFormular(vFind(el.dataset.vEdit)));
+    klick(main, "[data-register]", (el) => registerZeigen(vFind(el.dataset.register)));
     klick(main, "[data-v-neu]", () => vTypWaehlen());
     klick(main, "[data-v-erkennen]", async () => {
       const { neu, links } = vorschlaegeAusPosten(S.daten);

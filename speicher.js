@@ -102,6 +102,19 @@ class NichtAngemeldet extends Error {}
 class KeineDatei extends Error {}
 class Konflikt extends Error {}
 
+// C26: Darlehen aus Familie nur lesen („Rüb Cockpit/familie.json“, nach Umzug Startseite/…). Real Cash legt dafür nichts an und schreibt nichts.
+async function familieDarlehenLesen() {
+  const tok = await AUTH.token();
+  if (!tok) return null;
+  const pfad = op("Rüb Cockpit/familie.json").split("/").map(encodeURIComponent).join("/");
+  const meta = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}?select=id,@microsoft.graph.downloadUrl`, { headers: { Authorization: "Bearer " + tok } });
+  if (!meta.ok) return null;
+  const url = (await meta.json())["@microsoft.graph.downloadUrl"];
+  if (!url) return null;
+  const j = await (await fetch(url)).json();
+  const l = j && j.kennzahlen && Array.isArray(j.kennzahlen.darlehen) ? j.kennzahlen.darlehen : [];
+  return { stand: j.stand || "", darlehen: l.filter((x) => x && typeof x.saldo === "number") };
+}
 const SPEICHER = {
   async laden() {
     if (DEMO) { S.daten = normalisieren(LS.get("demo", null) || demoDaten()); return; }

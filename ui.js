@@ -538,6 +538,15 @@ function hochgerechnet(v) {
   return st && ratenSeit(st, heute()) > 0 && rateVon(v.id) > 0 ? `hochgerechnet ab ${monatJahr(st)}` : "";
 }
 const wertKlasse = (v, fehlt) => (fehlt ? "wert-fehlt" : herkunft(v) === "schaetzung" ? "wert-schaetzung" : "");
+// C26: privates Darlehen aus Familie, nur lesend – kein eigener Eintrag in Real Cash, nicht in der Summe
+function familieDarlehenKarte() {
+  const f = S.familieDarlehen;
+  if (!f || !f.darlehen.length) return "";
+  const zeilen = f.darlehen.map((x) => `<span>${x.richtung === "verliehen" ? "Verliehen an" : "Geliehen von"} ${esc(x.person)}</span><b>${x.richtung === "verliehen" ? "" : "−"}${eur0(x.saldo)}</b>`).join("");
+  return `<section class="karte"><h2>Privat-Darlehen <span class="herkunft">aus Familie</span></h2>
+    <div class="bilanz num">${zeilen}</div>
+    <p class="hinweis">Nur Anzeige aus der App Familie${f.stand ? ` (Stand ${esc(new Date(f.stand).toLocaleDateString("de-DE"))})` : ""}. Nicht im Nettovermögen enthalten; ändern in Familie › Verträge.</p></section>`;
+}
 function viewVermoegen() {
   const d = S.daten, liste = vListe(d);
   if (!liste.length) {
@@ -571,6 +580,7 @@ function viewVermoegen() {
   </section>
   ${imms.map((imm) => immobilieKarte(imm, d)).join("")}
   ${ohne.length ? `<section class="karte"><h2>Ohne Objekt</h2><ul class="liste">${ohne.map((v) => vZeile(v, d)).join("")}</ul></section>` : ""}
+  ${familieDarlehenKarte()}
   ${vorschlag.neu.length ? `<button class="mehr-knopf" data-v-erkennen>${vorschlag.neu.length} weitere aus Posten erkennen</button>` : ""}
   <p class="hinweis" style="margin:12px 4px">Restschulden und Guthaben werden ab dem Stand-Datum mit Rate und Zins fortgeschrieben („hochgerechnet“), Depots ohne Kursentwicklung.</p>` };
 }
@@ -1109,6 +1119,7 @@ async function start() {
     standAktuell();
     auftragAusfuehren();
     if (typeof VERBUND !== "undefined") VERBUND.start();
+    if (!DEMO) familieDarlehenLesen().then((f) => { S.familieDarlehen = f; if (f && f.darlehen.length && !blattOffen()) render(); }).catch((e) => console.warn("Familie-Darlehen", e));
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
     else if (e instanceof KeineDatei) zeigeKeineDatei();

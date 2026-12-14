@@ -121,13 +121,30 @@ function kalenderAnsicht(k, ansicht) {
 
 // Mindestbestand heute: so viel muss heute (nach den heutigen Buchungen) da sein, damit der
 // gewählte Bestand in den nächsten 12 Monaten nie unter 0 € fällt. Rechnet über den Jahreswechsel.
+// Einmalzahlungen (C42, ab 3.8): jede geplante, noch nicht vergangene einmalige Ausgabe zählt
+// ab heute voll – auch ohne Termin („Termin offen“), weil das Geld jederzeit fällig werden kann.
+// Geplante einmalige Eingänge zählen bewusst nicht (vorsichtig rechnen).
+const _ohneEinmalCache = new WeakMap();
+function ohneEinmal(d) {
+  if (!d.posten.some((p) => p.rhythmus === "einmalig")) return d;
+  let o = _ohneEinmalCache.get(d);
+  if (!o) { o = { ...d, posten: d.posten.filter((p) => p.rhythmus !== "einmalig") }; _ohneEinmalCache.set(d, o); }
+  return o;
+}
+const einmalOffen = (p, datum) => { const t = einmalDatum(p); return !t || t >= datum; };
+function einmalReserve(konto, d = S.daten, datum = heute()) {
+  return d.posten.filter((p) => p.rhythmus === "einmalig" && p.konto === konto && (p.richtung === "Abgang" || p.richtung === "Übertrag") && einmalOffen(p, datum))
+    .reduce((s, p) => s + Math.max(0, Number(p.betrag) || 0), 0);
+}
 function mindestbestand(konto, ansicht = "gesamt", d = S.daten, datum = heute()) {
   const h = datum, j = h.getFullYear();
   ansicht = ansichtNorm(ansicht);
   if (ansicht === "jahr") {
     const g = mindestbestand(konto, "gesamt", d, datum), m = mindestbestand(konto, "monat", d, datum);
-    return g && m ? { betrag: Math.max(0, g.betrag - m.betrag), kritisch: g.kritisch } : null;
+    return g && m ? { betrag: Math.max(0, g.betrag - g.einmal - m.betrag), kritisch: g.kritisch } : null;
   }
+  const einmal = ansicht === "gesamt" ? einmalReserve(konto, d, datum) : 0;
+  d = ohneEinmal(d);
   const wert = (t) => (ansicht === "monat" ? t.monatRoh : t.saldoRoh);
   const k1 = kalender(konto, j, d), k2 = kalender(konto, j + 1, d);
   const ende1 = wert(k1.tage[k1.tage.length - 1]);
@@ -136,7 +153,8 @@ function mindestbestand(konto, ansicht = "gesamt", d = S.daten, datum = heute())
   if (i < 0) return null;
   let min = Infinity, kritisch = null;
   for (let n = i; n <= Math.min(i + 365, serie.length - 1); n++) if (serie[n].roh < min - 1e-9) { min = serie[n].roh; kritisch = serie[n].datum; }
-  return { betrag: Math.max(0, serie[i].roh - min), kritisch: serie[i].roh - min > 0.005 ? kritisch : null };
+  const basis = Math.max(0, serie[i].roh - min);
+  return { betrag: basis + einmal, einmal, kritisch: basis > 0.005 ? kritisch : null };
 }
 const langDatum = (dt) => dt.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 
@@ -468,7 +486,7 @@ function postenPasst(p, f) {
   }
   return true;
 }
-const sortKey = (p) => (p.rhythmus === "einmalig" ? 1000 + (einmalDatum(p)?.getTime() || 0) / 864e5 : p.rhythmus === "jährlich" ? 100 + (p.monat || 1) * 32 + (p.tag || 1) : p.tag || 1);
+const sortKey = (p) => (p.rhythmus === "einmalig" ? (einmalDatum(p) ? 1000 + einmalDatum(p).getTime() / 864e5 : 999) : p.rhythmus === "jährlich" ? 100 + (p.monat || 1) * 32 + (p.tag || 1) : p.tag || 1);
 
 /* ---------- Vermögen ---------- */
 const VTYP = {
@@ -658,7 +676,7 @@ function pegel(konto, datum = heute(), d = S.daten) {
   if (!ges || !tag) return null;
   return {
     marke: ges.betrag, minimum: mon ? mon.betrag : 0, stand: tag.saldo, abstand: tag.saldo - ges.betrag,
-    kritisch: ges.kritisch, tag, zufuehrung: k.zufuehrung, ruecklage: tag.topf,
+    kritisch: ges.kritisch, einmal: ges.einmal || 0, tag, zufuehrung: k.zufuehrung, ruecklage: tag.topf,
   };
 }
 

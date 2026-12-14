@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.7";
+const VERSION = "3.8";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -197,6 +197,7 @@ function viewHeute() {
         <li><span><i class="punkt wasser"></i>Laut Plan heute</span><b class="${p.stand < 0 ? "neg" : ""}">${eur0(p.stand)}</b></li>
         <li><span><i class="punkt marke"></i>Marke (mindestens)</span><b>${eur0(p.marke)}</b></li>
         <li><span><i class="punkt band"></i>davon Monatsausgaben</span><b>${eur0(p.minimum)}</b></li>
+        ${p.einmal > 0.5 ? `<li><span><i class="punkt marke"></i>davon Einmalzahlungen</span><b>${eur0(p.einmal)}</b></li>` : ""}
         ${ist ? `<li><span><i class="punkt ist"></i>Echt am ${datumText(ist.tag)}.</span><b>${eur0(ist.betrag)}</b></li>` : ""}
       </ul>
       ${istAbstand != null ? `<span class="pegel-ist ${istAbstand >= -0.5 ? "ueber" : "unter"}">Echter Stand ${zahl0(istAbstand)} € ${istAbstand >= -0.5 ? "über" : "unter"} der Marke</span>` : ""}
@@ -314,10 +315,10 @@ function postenZeile(p) {
   const einmal = p.rhythmus === "einmalig", ed = einmal ? einmalDatum(p) : null, vorbei = ed && ed < heute();
   if (vorbei) merkmale.push("vorbei");
   const haupt = p.rhythmus === "jährlich" || einmal ? eur(p.betrag) : eur(mw);
-  const neben = einmal ? (ed ? langDatum(ed) : "ohne Datum") : p.rhythmus === "jährlich" ? `${eur(mw)} / Monat` : `${eur0(mw * 12)} / Jahr`;
+  const neben = einmal ? (ed ? langDatum(ed) : "Termin offen") : p.rhythmus === "jährlich" ? `${eur(mw)} / Monat` : `${eur0(mw * 12)} / Jahr`;
   const kontoText = p.richtung === "Übertrag" ? `${kurzKonto(p.konto)} → ${kurzKonto(p.zielkonto)}` : kurzKonto(p.konto);
   return `<li><button class="zeile" data-edit="${p.id}">
-    <span class="datum"><b class="num">${einmal && ed ? ed.getDate() : p.tag}.</b>${einmal && ed ? `${MON_KURZ[ed.getMonth()]} ${String(ed.getFullYear()).slice(2)}` : p.rhythmus === "jährlich" ? MON_KURZ[(p.monat || 1) - 1] : "mtl."}</span>
+    <span class="datum"><b class="num">${einmal && !ed ? "–" : einmal ? ed.getDate() + "." : p.tag + "."}</b>${einmal && !ed ? "offen" : einmal ? `${MON_KURZ[ed.getMonth()]} ${String(ed.getFullYear()).slice(2)}` : p.rhythmus === "jährlich" ? MON_KURZ[(p.monat || 1) - 1] : "mtl."}</span>
     <span class="zeile-haupt">
       <span class="zeile-titel" style="display:block">${esc(p.bezeichnung)}</span>
       <span class="zeile-sub"><span>${esc(kontoText)}</span>${merkmale.map((m) => `<span class="merkmal">${m}</span>`).join("")}${!p.betrag && p.richtung !== "Übertrag" ? `<span class="merkmal null">0 €</span>` : ""}</span>
@@ -351,7 +352,7 @@ function viewPlan() {
   </div>
   ${mon.length ? `<section class="karte"><h2>Monatlich</h2><ul class="liste">${mon.map(postenZeile).join("")}</ul></section>` : ""}
   ${jahr.length ? `<section class="karte"><h2>Jährlich</h2><ul class="liste">${jahr.map(postenZeile).join("")}</ul></section>` : ""}
-  ${einmal.length ? `<section class="karte"><h2>Einmalig geplant</h2><p class="leise" style="margin:0 0 6px">Zählt im Kalender und bei „Heute mindestens“, nicht im Monatsschnitt.</p><ul class="liste">${einmal.map(postenZeile).join("")}</ul></section>` : ""}
+  ${einmal.length ? `<section class="karte"><h2>Einmalig geplant</h2><p class="leise" style="margin:0 0 6px">Jede geplante Ausgabe zählt ab heute voll bei „Heute mindestens“ – auch mit offenem Termin. Nicht im Monatsschnitt.</p><ul class="liste">${einmal.map(postenZeile).join("")}</ul></section>` : ""}
   ${!liste.length ? `<p class="leer" style="text-align:center;margin:32px 0">${d.posten.length ? "Keine Posten zu diesem Filter." : "Noch keine Posten. Mit dem Plus-Knopf legt ihr den ersten an."}</p>` : ""}`;
   return { html, werkzeug, plus: "Neuen Posten anlegen" };
 }
@@ -498,7 +499,8 @@ function viewKalender() {
       <div class="kal-zahl"><span>Laut Plan an diesem Tag</span><b class="${planWert < 0 ? "neg" : ""}">${eur0(planWert)}</b></div>
       <div class="kal-zahl"><span>Abstand zur Marke</span><b class="${abstand < -0.5 ? "neg" : "pos"}">${abstand >= -0.5 ? "+" : "−"}${zahl0(abstand)} €</b></div>
       ${mindMonat ? `<div class="kal-zahl"><span>davon Monatsausgaben</span><b>${eur0(mindMonat.betrag)}</b></div>
-      <div class="kal-zahl"><span>davon Jahresausgaben</span><b>${eur0(Math.max(0, mind.betrag - mindMonat.betrag))}</b></div>` : ""}
+      <div class="kal-zahl"><span>davon Jahresausgaben</span><b>${eur0(Math.max(0, mind.betrag - (mind.einmal || 0) - mindMonat.betrag))}</b></div>
+      ${mind.einmal > 0.5 ? `<div class="kal-zahl"><span>davon Einmalzahlungen</span><b>${eur0(mind.einmal)}</b></div>` : ""}` : ""}
     </div>
     ${k.ansicht === "gesamt" && istHeuteTag ? `
     ${ist ? `<div class="kal-zahlen num ist-vergleich">
@@ -696,7 +698,7 @@ function formular(p) {
   const sel = (name, wert, opts, anzeige = (o) => o) => `<select name="${name}" id="f-${name}">${[...new Set([...(opts || []), ...(wert && !opts.includes(wert) ? [wert] : [])])].map((o) => `<option value="${esc(o)}" ${o === wert ? "selected" : ""}>${esc(anzeige(o))}</option>`).join("")}<option value="__neu">Neu …</option></select>`;
   const zeichne = () => {
     const ub = v.richtung === "Übertrag", jr = v.rhythmus === "jährlich", em = v.rhythmus === "einmalig";
-    if (em) { v.betragAuto = false; v.datum ||= isoDatum(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)); }
+    if (em) v.betragAuto = false;
     const tage = Array.from({ length: 31 }, (_, i) => i + 1);
     const inhalt = `
       <div class="feldgruppe">
@@ -711,7 +713,7 @@ function formular(p) {
         ${ub && v.betragAuto && !em ? `<div class="feld"><span class="lbl">Betrag</span><span class="num">${eur(uebertragBetrag(v))}</span></div>` :
           `<div class="feld"><label for="f-betrag">${em ? "Betrag" : jr ? "Betrag pro Zahlung" : "Betrag pro Monat"}</label><input id="f-betrag" name="betrag" inputmode="decimal" value="${v.betrag ? zahlFeld(v.betrag) : ""}" placeholder="0,00 €"></div>`}
         ${jr ? `<div class="feld"><label for="f-monat">Monat</label><select id="f-monat" name="monat">${MONATE.map((m, i) => `<option value="${i + 1}" ${v.monat === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select></div>` : ""}
-        ${em ? `<div class="feld"><label for="f-datum">Datum</label><input type="date" id="f-datum" name="datum" value="${esc(v.datum || "")}"></div>` : `<div class="feld"><label for="f-tag">${jr ? "Tag" : "Zahltag im Monat"}</label><select id="f-tag" name="tag">${tage.map((t) => `<option ${v.tag === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>`}
+        ${em ? `<div class="feld"><label for="f-datum">Datum (leer = Termin offen)</label><input type="date" id="f-datum" name="datum" value="${esc(v.datum || "")}"></div>` : `<div class="feld"><label for="f-tag">${jr ? "Tag" : "Zahltag im Monat"}</label><select id="f-tag" name="tag">${tage.map((t) => `<option ${v.tag === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>`}
         ${jr ? `<div class="feld"><label for="f-iv">Wiederholung</label><select id="f-iv" name="intervall">${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${intervall(v) === i ? "selected" : ""}>${i === 1 ? "jedes Jahr" : `alle ${i} Jahre`}</option>`).join("")}</select></div>
           ${intervall(v) > 1 ? `<div class="feld"><label for="f-bj">Nächstes Mal im Jahr</label><input id="f-bj" name="bezugsjahr" inputmode="numeric" value="${v.bezugsjahr || new Date().getFullYear()}"></div>` : ""}` : ""}
       </div>
@@ -761,7 +763,6 @@ function formular(p) {
       if (!v.bezeichnung.trim()) { $("#f-bez").focus(); status("Bitte eine Bezeichnung eingeben", true); return; }
       if (Number.isNaN(v.betrag)) { $("#f-betrag").focus(); status("Betrag ungültig", true); return; }
       if (v.richtung === "Übertrag" && !v.zielkonto) { status("Bitte ein Zielkonto wählen", true); return; }
-      if (v.rhythmus === "einmalig" && !einmalDatum(v)) { $("#f-datum")?.focus(); status("Bitte ein Datum wählen", true); return; }
       $("#dlg").close();
       await aendern((x) => {
         x.listen = { ...x.listen, konten: [...new Set([...x.listen.konten, ...listen.konten])], verursacher: [...new Set([...x.listen.verursacher, ...listen.verursacher])], arten: [...new Set([...x.listen.arten, ...listen.arten])] };
@@ -790,7 +791,7 @@ function formular(p) {
     const el = $("#vorschau"); if (!el) return;
     if (Number.isNaN(v.betrag)) { el.textContent = "Bitte einen gültigen Betrag eingeben, z. B. 49,90"; return; }
     const mw = monatswert(v);
-    if (v.rhythmus === "einmalig") { const t = einmalDatum(v); el.textContent = t ? `einmalig am ${langDatum(t)}${t < heute() ? " (liegt in der Vergangenheit)" : ""}` : "Bitte ein Datum wählen"; return; }
+    if (v.rhythmus === "einmalig") { const t = einmalDatum(v); el.textContent = t ? `einmalig am ${langDatum(t)}${t < heute() ? " (liegt in der Vergangenheit, zählt nicht mehr)" : " – zählt ab heute voll bei „Heute mindestens“"}` : "Termin offen – zählt ab heute voll bei „Heute mindestens“"; return; }
     el.textContent = v.rhythmus === "jährlich" ? `entspricht ${eur(mw)} pro Monat` : `entspricht ${eur(mw * 12)} pro Jahr`;
   };
   zeichne();
@@ -805,7 +806,7 @@ function bereinigen(v) {
     betrag: Math.round((v.betrag || 0) * 100) / 100, fixVariabel: v.fixVariabel, kostenSparen: v.kostenSparen,
     konto: v.konto, verursacher: v.verursacher, notiz: v.notiz || "" };
   if (v.rhythmus === "jährlich") { p.monat = v.monat || 1; p.intervall = v.intervall || 1; if (p.intervall > 1) p.bezugsjahr = v.bezugsjahr || new Date().getFullYear(); }
-  if (v.rhythmus === "einmalig") { p.datum = v.datum; const t = einmalDatum(v); if (t) { p.tag = t.getDate(); p.monat = t.getMonth() + 1; } }
+  if (v.rhythmus === "einmalig") { const t = einmalDatum(v); if (t) { p.datum = v.datum; p.tag = t.getDate(); p.monat = t.getMonth() + 1; } else { delete p.datum; p.tag = 1; } }
   if (v.richtung === "Übertrag") { p.zielkonto = v.zielkonto; p.betragAuto = v.rhythmus === "einmalig" ? false : !!v.betragAuto; p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.richtung === "Zugang") { p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.verknuepft) p.verknuepft = v.verknuepft;

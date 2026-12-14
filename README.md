@@ -60,4 +60,4 @@ Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, 
 
 ## Einmalzahlungen (ab 3.7, Datenformat 2)
 
-Posten mit `rhythmus: "einmalig"` und `datum: "JJJJ-MM-TT"` (dazu `tag`/`monat` aus dem Datum). Sie wirken im Kontenkalender und bei „Heute mindestens“ (Bestand Monatsausgaben), nicht im Monatsschnitt und nicht im Excel-Export. Gibt es mindestens eine Einmalzahlung, trägt die Datei `schema: 2`; ältere Apps (Format 1) speichern dann nicht.
+Posten mit `rhythmus: "einmalig"` und optional `datum: "JJJJ-MM-TT"` (dazu `tag`/`monat` aus dem Datum; ohne Datum = „Termin offen“). Mit Datum erscheinen sie im Kontenkalender. Ab 3.8 zählt jede geplante einmalige Ausgabe (auch Übertrag vom Konto), die nicht in der Vergangenheit liegt, **ab heute voll** bei „Heute mindestens“ – eigene Zeile „davon Einmalzahlungen“. Geplante einmalige Eingänge zählen dort bewusst nicht. Nicht im Monatsschnitt und nicht im Excel-Export. Gibt es mindestens eine Einmalzahlung, trägt die Datei `schema: 2`; ältere Apps (Format 1) speichern dann nicht.

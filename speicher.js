@@ -1,3 +1,5 @@
+/* Datenerhalt: DATENFORMAT (Feld „schema“) zählt nur hoch, wenn sich der Aufbau ändert; eine ältere App überschreibt keine neuere Datei. */
+const DATENFORMAT = 1;
 /* Real Cash – Anmeldung und Speicher.
    Datenhaltung: eine JSON-Datei im eigenen OneDrive (Microsoft Graph), nichts anderswo.
    Ohne clientId in config.js läuft die App im Demo-Modus (Beispieldaten, nur in diesem Browser).
@@ -119,6 +121,7 @@ const SPEICHER = {
     const res = await fetch(m["@microsoft.graph.downloadUrl"], { cache: "no-store" });
     if (!res.ok) throw new Error("Datei konnte nicht geladen werden (" + res.status + ")");
     const roh = await res.text();
+    S.zuNeu = Number(JSON.parse(roh)?.schema || 1) > DATENFORMAT;
     S.daten = normalisieren(JSON.parse(roh));
     S.geladen = roh;
     S.etag = m.eTag;
@@ -165,6 +168,7 @@ const SPEICHER = {
   },
   async schreiben(neu, nurWennUnveraendert = true) {
     if (DEMO) { LS.set("demo", neu); S.daten = neu; return; }
+    if (S.zuNeu) throw new Error("Deine Daten wurden mit einer neueren App-Version gespeichert. Bitte die App neu laden (Seite aktualisieren), dann klappt das Speichern wieder.");
     const tok = await AUTH.token();
     if (!tok) throw new NichtAngemeldet();
     await this.sichern(tok);

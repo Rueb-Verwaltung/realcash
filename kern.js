@@ -123,13 +123,29 @@ function kalenderAnsicht(k, ansicht) {
 // gewählte Bestand in den nächsten 12 Monaten nie unter 0 € fällt. Rechnet über den Jahreswechsel.
 // Einmalzahlungen (C42, ab 3.8): jede geplante, noch nicht vergangene einmalige Ausgabe zählt
 // ab heute voll – auch ohne Termin („Termin offen“), weil das Geld jederzeit fällig werden kann.
-// Geplante einmalige Eingänge zählen bewusst nicht (vorsichtig rechnen).
+// Einmalige Eingänge zählen erst an ihrem Datum als Plus (ohne Datum gar nicht); ein einmaliger
+// Übertrag gilt beim Zielkonto als Eingang an seinem Datum.
 const _ohneEinmalCache = new WeakMap();
 function ohneEinmal(d) {
   if (!d.posten.some((p) => p.rhythmus === "einmalig")) return d;
   let o = _ohneEinmalCache.get(d);
-  if (!o) { o = { ...d, posten: d.posten.filter((p) => p.rhythmus !== "einmalig") }; _ohneEinmalCache.set(d, o); }
+  if (!o) {
+    const posten = [];
+    for (const p of d.posten) {
+      if (p.rhythmus !== "einmalig" || p.richtung === "Zugang") posten.push(p);
+      else if (p.richtung === "Übertrag" && p.zielkonto) posten.push({ ...p, richtung: "Zugang", konto: p.zielkonto });
+    }
+    o = { ...d, posten }; _ohneEinmalCache.set(d, o);
+  }
   return o;
+}
+// Was ändert ein Posten am Plan? Stand am Zahltag und Marke heute, mit und ohne ihn.
+function wirkung(p, d = S.daten) {
+  const t = einmalDatum(p); if (!t || !p.konto) return null;
+  const ohne = { ...d, posten: d.posten.filter((q) => q.id !== p.id) }, mit = { ...ohne, posten: [...ohne.posten, p] };
+  const stand = (dd) => kalender(p.konto, t.getFullYear(), dd).tage.find((x) => x.datum.getTime() === t.getTime())?.saldo ?? 0;
+  const marke = (dd) => mindestbestand(p.konto, "gesamt", dd)?.betrag ?? 0;
+  return { datum: t, standOhne: stand(ohne), standMit: stand(mit), markeOhne: marke(ohne), markeMit: marke(mit) };
 }
 const einmalOffen = (p, datum) => { const t = einmalDatum(p); return !t || t >= datum; };
 function einmalReserve(konto, d = S.daten, datum = heute()) {

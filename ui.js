@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.8";
+const VERSION = "3.9";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -352,7 +352,7 @@ function viewPlan() {
   </div>
   ${mon.length ? `<section class="karte"><h2>Monatlich</h2><ul class="liste">${mon.map(postenZeile).join("")}</ul></section>` : ""}
   ${jahr.length ? `<section class="karte"><h2>Jährlich</h2><ul class="liste">${jahr.map(postenZeile).join("")}</ul></section>` : ""}
-  ${einmal.length ? `<section class="karte"><h2>Einmalig geplant</h2><p class="leise" style="margin:0 0 6px">Jede geplante Ausgabe zählt ab heute voll bei „Heute mindestens“ – auch mit offenem Termin. Nicht im Monatsschnitt.</p><ul class="liste">${einmal.map(postenZeile).join("")}</ul></section>` : ""}
+  ${einmal.length ? `<section class="karte"><h2>Einmalig geplant</h2><p class="leise" style="margin:0 0 6px">Ausgaben zählen ab heute voll bei „Heute mindestens“, auch mit offenem Termin. Eingänge zählen erst ab ihrem Datum. Nicht im Monatsschnitt.</p><ul class="liste">${einmal.map(postenZeile).join("")}</ul></section>` : ""}
   ${!liste.length ? `<p class="leer" style="text-align:center;margin:32px 0">${d.posten.length ? "Keine Posten zu diesem Filter." : "Noch keine Posten. Mit dem Plus-Knopf legt ihr den ersten an."}</p>` : ""}`;
   return { html, werkzeug, plus: "Neuen Posten anlegen" };
 }
@@ -791,7 +791,16 @@ function formular(p) {
     const el = $("#vorschau"); if (!el) return;
     if (Number.isNaN(v.betrag)) { el.textContent = "Bitte einen gültigen Betrag eingeben, z. B. 49,90"; return; }
     const mw = monatswert(v);
-    if (v.rhythmus === "einmalig") { const t = einmalDatum(v); el.textContent = t ? `einmalig am ${langDatum(t)}${t < heute() ? " (liegt in der Vergangenheit, zählt nicht mehr)" : " – zählt ab heute voll bei „Heute mindestens“"}` : "Termin offen – zählt ab heute voll bei „Heute mindestens“"; return; }
+    if (v.rhythmus === "einmalig") {
+      const t = einmalDatum(v), rein = v.richtung === "Zugang";
+      if (!t) { el.textContent = rein ? "Termin offen – der Eingang zählt erst, wenn ein Datum eingetragen ist" : "Termin offen – zählt ab heute voll bei „Heute mindestens“"; return; }
+      if (t < heute()) { el.textContent = `einmalig am ${langDatum(t)} (liegt in der Vergangenheit, zählt nicht mehr)`; return; }
+      if (!rein) { el.textContent = `einmalig am ${langDatum(t)} – zählt ab heute voll bei „Heute mindestens“`; return; }
+      let w = null; try { w = v.betrag > 0 ? wirkung(bereinigen(v)) : null; } catch (e) { w = null; }
+      el.textContent = `Eingang am ${langDatum(t)} – zählt ab diesem Tag` + (w ? `. Laut Plan dann ${eur0(w.standMit)} statt ${eur0(w.standOhne)} auf ${kurzKonto(v.konto)}` +
+        (Math.abs(w.markeMit - w.markeOhne) > 0.5 ? `; „Heute mindestens“ ${eur0(w.markeMit)} statt ${eur0(w.markeOhne)}` : "") : "");
+      return;
+    }
     el.textContent = v.rhythmus === "jährlich" ? `entspricht ${eur(mw)} pro Monat` : `entspricht ${eur(mw * 12)} pro Jahr`;
   };
   zeichne();

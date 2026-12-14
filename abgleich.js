@@ -1,0 +1,108 @@
+/* Real Cash – Kontoauszug abgleichen (C45).
+   CSV aus dem Online-Banking (ING, Sparkasse, Volksbank … – Spalten werden am Kopf erkannt) wird NUR auf diesem Gerät gelesen.
+   Ergebnis: Was lief wie geplant, was fehlt, was war nicht im Plan, und der Endsaldo.
+   Nichts wird gespeichert oder hochgeladen; den Kontostand übernimmt ihr erst mit einem Tipp (bestehender Dialog). */
+
+// CSV mit ; oder , – Anführungszeichen und "" werden beachtet
+function csvZeilen(text) {
+  const sep = (text.split(/\r?\n/).slice(0, 30).join("\n").match(/;/g) || []).length > (text.split(/\r?\n/).slice(0, 30).join("\n").match(/,/g) || []).length / 2 ? ";" : ",";
+  const zeilen = []; let z = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { z.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; z.push(f); zeilen.push(z); z = []; f = ""; }
+    else f += c;
+  }
+  if (f || z.length) { z.push(f); zeilen.push(z); }
+  return zeilen.map((r) => r.map((x) => x.trim()));
+}
+function datumAusText(s) {
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/.exec(String(s).trim());
+  if (m) { const j = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return new Date(j, +m[2] - 1, +m[1]); }
+  const i = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s).trim());
+  return i ? new Date(+i[1], +i[2] - 1, +i[3]) : null;
+}
+// Kopfzeile suchen und Spalten zuordnen
+function kontoauszugLesen(text) {
+  const zeilen = csvZeilen(text);
+  const kopfIdx = zeilen.findIndex((r) => r.some((x) => /^(buchung|buchungstag|buchungsdatum|datum)$/i.test(x)) && r.some((x) => /^betrag/i.test(x)));
+  if (kopfIdx < 0) throw new Error("Keine Kontoauszug-Spalten gefunden (Buchungstag und Betrag).");
+  const kopf = zeilen[kopfIdx], f = (re) => kopf.findIndex((x) => re.test(x));
+  const sp = { datum: f(/^(buchung|buchungstag|buchungsdatum|datum)$/i), betrag: f(/^betrag/i), name: f(/auftraggeber|empf|beg(ue|ü)nstigt|zahlungspflicht|^name/i),
+    zweck: f(/verwendungszweck/i), text: f(/^buchungstext$/i), saldo: f(/^saldo/i) };
+  const buchungen = [];
+  for (const r of zeilen.slice(kopfIdx + 1)) {
+    const datum = datumAusText(r[sp.datum]); const betrag = zahl(r[sp.betrag]);
+    if (!datum || !Number.isFinite(betrag)) continue;
+    buchungen.push({ datum, betrag, name: sp.name >= 0 ? r[sp.name] : "", zweck: [sp.text >= 0 ? r[sp.text] : "", sp.zweck >= 0 ? r[sp.zweck] : ""].filter(Boolean).join(" · "),
+      saldo: sp.saldo >= 0 && r[sp.saldo] ? zahl(r[sp.saldo]) : null });
+  }
+  if (!buchungen.length) throw new Error("Keine Buchungen in der Datei.");
+  // Endsaldo: Saldo der jüngsten Buchung (Banken sortieren unterschiedlich)
+  const jung = [...buchungen].sort((a, b) => b.datum - a.datum)[0];
+  const von = new Date(Math.min(...buchungen.map((b) => b.datum))), bis = new Date(Math.max(...buchungen.map((b) => b.datum)));
+  return { buchungen, von, bis, saldo: jung.saldo != null && Number.isFinite(jung.saldo) ? jung.saldo : null };
+}
+const woerter = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+// Plan gegen Auszug: gleicher Betrag (±1 Cent) im Zeitfenster ±6 Tage, sonst ähnlicher Betrag (±10 %) mit passendem Namen
+function abgleichen(auszug, konto, d = S.daten) {
+  // Fenster 6 Tage vor dem ersten Buchungstag: Fälliges vom 1. wird oft erst am 2. oder 3. gebucht
+  const vorher = new Date(auszug.von); vorher.setDate(vorher.getDate() - 6);
+  const plan = zahlungenZwischen(vorher, auszug.bis, d).filter((b) => b.konto === konto);
+  const frei = auszug.buchungen.map((b, i) => ({ ...b, i })), benutzt = new Set();
+  const tage = (a, b) => Math.abs(a - b) / 864e5;
+  const passt = [], abweichend = [], fehlt = [];
+  for (const p of plan) {
+    const im = frei.filter((b) => !benutzt.has(b.i) && tage(b.datum, p.datum) <= 6 && Math.sign(b.betrag) === Math.sign(p.betrag));
+    let t = im.filter((b) => Math.abs(b.betrag - p.betrag) < 0.015).sort((a, b) => tage(a.datum, p.datum) - tage(b.datum, p.datum))[0];
+    if (t) { benutzt.add(t.i); passt.push({ p, b: t }); continue; }
+    const name = woerter(p.p.bezeichnung);
+    t = im.filter((b) => Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.1 && name.some((w) => woerter(b.name + " " + b.zweck).includes(w)))[0];
+    if (t) { benutzt.add(t.i); abweichend.push({ p, b: t, diff: t.betrag - p.betrag }); continue; }
+    // als „fehlt“ nur, was im Zeitraum des Auszugs fällig war und mindestens 3 Tage vor dessen Ende
+    const spaet = new Date(auszug.bis); spaet.setDate(spaet.getDate() - 3);
+    if (p.datum >= auszug.von && p.datum <= spaet) fehlt.push({ p });
+  }
+  const ungeplant = frei.filter((b) => !benutzt.has(b.i)).sort((a, b) => Math.abs(b.betrag) - Math.abs(a.betrag));
+  return { plan, passt, abweichend, fehlt, ungeplant };
+}
+function kontoauszugWaehlen(konto) {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".csv,text/csv,text/plain";
+  inp.addEventListener("change", async () => {
+    const datei = inp.files && inp.files[0]; if (!datei) return;
+    const roh = new Uint8Array(await datei.arrayBuffer());
+    let text = new TextDecoder("utf-8").decode(roh);
+    if (text.includes("�")) text = new TextDecoder("windows-1252").decode(roh);   // ältere Bank-Exporte
+    try { kontoauszugZeigen(konto, kontoauszugLesen(text), datei.name); }
+    catch (e) { status(e.message || String(e), true); }
+  });
+  inp.click();
+}
+function kontoauszugZeigen(konto, auszug, dateiname) {
+  const e = abgleichen(auszug, konto);
+  const tag = (d) => d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const zeile = (titel, sub, betrag, klasse = "") => `<li><div class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(titel)}</span><span class="zeile-sub">${sub}</span></span><b class="num ${klasse}">${eur(betrag)}</b></div></li>`;
+  const block = (titel, n, inhalt, offen) => n ? `<details class="abgleich-block"${offen ? " open" : ""}><summary><b>${titel}</b><span class="neben">${n}</span></summary><ul class="liste">${inhalt}</ul></details>` : "";
+  const html = blattHtml("Kontoauszug abgleichen", `
+    <p class="hinweis" style="margin-top:0">${esc(kurzKonto(konto))} · ${tag(auszug.von)} bis ${tag(auszug.bis)} · ${auszug.buchungen.length} Buchungen. Die Datei bleibt auf diesem Gerät.</p>
+    <div class="kal-zahlen num">
+      <div class="kal-zahl"><span>Wie geplant</span><b class="pos">${e.passt.length}</b></div>
+      <div class="kal-zahl"><span>Betrag weicht ab</span><b class="${e.abweichend.length ? "neg" : ""}">${e.abweichend.length}</b></div>
+      <div class="kal-zahl"><span>Geplant, nicht gefunden</span><b class="${e.fehlt.length ? "neg" : ""}">${e.fehlt.length}</b></div>
+      <div class="kal-zahl"><span>Nicht im Plan</span><b>${e.ungeplant.length}</b></div>
+      ${auszug.saldo != null ? `<div class="kal-zahl"><span>Kontostand laut Auszug (${tag(auszug.bis)})</span><b>${eur(auszug.saldo)}</b></div>` : ""}
+    </div>
+    ${block("Betrag weicht ab", e.abweichend.length, e.abweichend.map((x) => zeile(x.p.p.bezeichnung, `<span>geplant ${eur(x.p.betrag)} · gebucht ${tag(x.b.datum)}</span><span class="neg">${x.diff > 0 ? "+" : "−"}${eur(Math.abs(x.diff))}</span>`, x.b.betrag)).join(""), true)}
+    ${block("Geplant, aber nicht gefunden", e.fehlt.length, e.fehlt.map((x) => zeile(x.p.p.bezeichnung, `<span>fällig ${tag(x.p.datum)}</span>`, x.p.betrag, "leise")).join(""), true)}
+    ${block("Nicht im Plan", e.ungeplant.length, e.ungeplant.slice(0, 30).map((b) => zeile(b.name || b.zweck || "Buchung", `<span>${tag(b.datum)}</span>${b.zweck && b.name ? `<span>${esc(b.zweck.slice(0, 60))}</span>` : ""}`, b.betrag)).join(""), false)}
+    ${block("Wie geplant", e.passt.length, e.passt.map((x) => zeile(x.p.p.bezeichnung, `<span>${tag(x.b.datum)}</span>`, x.b.betrag, "pos")).join(""), false)}
+    <p class="hinweis">Abgleich: gleicher Betrag ±6 Tage, sonst ähnlicher Betrag (±10 %) mit passendem Namen. Nichts wird gespeichert.</p>`,
+    auszug.saldo != null && (heute() - auszug.bis) / 864e5 <= 3 ? `<button type="button" class="knopf" data-zu>Schließen</button><button type="button" class="knopf primaer" id="ab-stand">Kontostand übernehmen</button>` : LEISTE_SCHLIESSEN);
+  const dlg = blattOeffnen(html);
+  const k = $("#ab-stand", dlg);
+  if (k) k.addEventListener("click", () => { dlg.close(); kontostandEintragen(konto, Number(auszug.saldo).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })); });
+  return e;
+}

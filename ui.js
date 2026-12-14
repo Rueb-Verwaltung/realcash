@@ -510,6 +510,7 @@ function viewKalender() {
     <p class="hinweis">Der echte Kontostand dient nur zum Vergleich. Der Plan rechnet weiter automatisch.</p>
     <div class="hw-aktionen" style="margin-top:10px">
       <button class="knopf-klein primaer" data-abgleich>${ist ? "Neu eintragen" : "Echten Kontostand eintragen"}</button>
+      ${DEMO ? "" : `<button class="knopf-klein" data-auszug>Kontoauszug abgleichen</button>`}
       ${ist ? `<button class="knopf-klein" data-ist-weg>Entfernen</button>` : ""}
     </div>` : ""}
   </section>` : ""}
@@ -989,6 +990,7 @@ function bindeInhalt(main, b) {
     const svg = $("#kurve", main);
     if (svg) kurveBewegen(svg, kalenderAnsicht(kalender(S.kalKonto, (S.kalDatum || heute()).getFullYear()), LS.get("kalAnsicht", "gesamt")));
     klick(main, "[data-abgleich]", () => kontostandEintragen(S.kalKonto));
+    klick(main, "[data-auszug]", () => kontoauszugWaehlen(S.kalKonto));
     klick(main, "[data-ist-weg]", async () => {
       const konto = S.kalKonto;
       await aendern((x) => { const a = { ...(x.einstellungen.istStand || {}) }; delete a[konto]; x.einstellungen.istStand = a; }, "Entfernt");

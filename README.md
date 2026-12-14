@@ -65,3 +65,9 @@ Posten mit `rhythmus: "einmalig"` und optional `datum: "JJJJ-MM-TT"` (dazu `tag`
 ## Sprachsteuerung (ab 4.0)
 
 Real Cash nimmt Aufträge der gemeinsamen Sprachsteuerung (`/sprachbefehl.js`) über `sessionStorage` „rb.auftrag“ an: `einmalzahlung` öffnet das ausgefüllte Formular, `kontostand` die Eingabe „Echter Kontostand“. Gespeichert wird erst nach Bestätigung. Für die Frage „Wie viel muss heute aufs Konto?“ schreibt Real Cash zusätzlich `kennzahlen` (Hauptkonto: Marke, Planstand, Abstand, Einmalzahlungen, echter Stand) in `Rüb Cockpit/realcash.json`.
+
+## Kontoauszug abgleichen (C45)
+
+Kalender › Kontostand › „Kontoauszug abgleichen“: CSV-Export aus dem Online-Banking wählen (ING, Sparkasse, Volksbank – Spalten werden am Kopf erkannt).
+Die App zeigt: wie geplant, Betrag weicht ab, geplant aber nicht gefunden, nicht im Plan, Kontostand laut Auszug.
+Die Datei wird nur auf dem Gerät gelesen, nichts gespeichert. Den Kontostand übernehmt ihr mit einem Tipp (nur bei aktuellem Auszug, höchstens 3 Tage alt).

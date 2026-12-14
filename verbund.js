@@ -14,7 +14,7 @@ const VERBUND = {
   async put(pfad, body, typ) {
     const tok = await AUTH.token();
     if (!tok) return;
-    const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${pfad.split("/").filter(Boolean).map(encodeURIComponent).join("/")}:/content`;
+    const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${op(pfad).split("/").filter(Boolean).map(encodeURIComponent).join("/")}:/content`;
     const res = await fetch(url, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": typ }, body });
     if (!res.ok) throw new Error("OneDrive meldet " + res.status);
   },

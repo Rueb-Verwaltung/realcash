@@ -94,7 +94,8 @@ const AUTH = {
 };
 
 /* ---------- Speicher: OneDrive (Graph) oder Demo (lokal) ---------- */
-const dateipfad = () => LS.get("dateipfad", CFG.dateipfad || "Real Cash App/realcash-daten.json");
+const op = (p) => (window.ORDNER ? ORDNER.pfad(p) : p);  // Speicherort nach Ordner-Umzug (ordner.js)
+const dateipfad = () => op(LS.get("dateipfad", CFG.dateipfad || "Real Cash App/realcash-daten.json"));
 const graphPfad = () => "https://graph.microsoft.com/v1.0/me/drive/root:/" + dateipfad().split("/").map(encodeURIComponent).join("/");
 
 class NichtAngemeldet extends Error {}
@@ -106,6 +107,7 @@ const SPEICHER = {
     if (DEMO) { S.daten = normalisieren(LS.get("demo", null) || demoDaten()); return; }
     const tok = await AUTH.token();
     if (!tok) throw new NichtAngemeldet();
+    await window.ORDNER?.klaeren(tok);
     let meta = await fetch(graphPfad() + "?select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl", { headers: { Authorization: "Bearer " + tok } });
     if (meta.status === 401) { LS.del("token"); throw new NichtAngemeldet(); }
     if (meta.status === 404) {

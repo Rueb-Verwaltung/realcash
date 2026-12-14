@@ -40,6 +40,8 @@ function aktuellerBereich() {
   const b = ALTE_ADRESSEN[h] || h;
   return BEREICHE.some(([x]) => x === b) ? b : "heute";
 }
+// Auf Janas Gerät (Person auf der Startseite) keine Einträge, die Datei oder Speicherort ersetzen
+const nurNutzen = () => { try { return JSON.parse(localStorage.getItem("rb.person") || '""') === "Jana"; } catch { return false; } };
 const VIEWS = { heute: viewHeute, plan: viewPlan, kalender: viewKalender, vermoegen: viewVermoegen, mehr: viewMehr };
 
 function render(nurInhalt = false) {
@@ -651,9 +653,9 @@ function viewMehr() {
   </section>
   <section class="gruppe"><h2>Daten</h2>
     ${DEMO ? "" : `<div class="eintrag" style="cursor:default"><span class="e-text">Angemeldet als<span class="e-sub" id="m-konto">…</span></span></div>`}
-    ${DEMO ? "" : eintrag("data-pfad", "Speicherort", esc(dateipfad()))}
+    ${DEMO || nurNutzen() ? "" : eintrag("data-pfad", "Speicherort", esc(dateipfad()))}
     ${eintrag("data-export-json", "Sicherung herunterladen", "Alle Daten als JSON-Datei")}
-    ${eintrag("data-import", "Daten importieren", "Ersetzt die aktuellen Daten")}
+    ${nurNutzen() ? "" : eintrag("data-import", "Daten importieren", "Ersetzt die aktuellen Daten")}
     ${DEMO ? "" : eintrag("data-neu-laden", "Neu laden", "Daten und App frisch holen")}
     ${DEMO ? eintrag("data-demo-reset", "Beispieldaten zurücksetzen", "", "", "gefahr") : eintrag("data-abmelden", "Abmelden", "", "", "gefahr")}
     <input type="file" accept="application/json,.json" id="m-datei" hidden>

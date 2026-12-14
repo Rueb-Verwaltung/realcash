@@ -28,8 +28,15 @@ const VERBUND = {
       e.push({ id: "hinweis-" + x.id, art: "hinweis", titel: x.titel, datum: this.iso(h), person: "" });
     }
     e.sort((a, b) => a.datum.localeCompare(b.datum));
+    // Kennzahlen für die Sprachfrage „Wie viel muss heute aufs Konto?“ (zusätzliches Feld, ältere Leser ignorieren es)
+    let kennzahlen;
+    try {
+      const konto = hauptkonto(d), pg = konto && pegel(konto, h, d), ist = konto && istStand(konto, d);
+      if (pg) kennzahlen = { konto: kurzKonto(konto), marke: Math.round(pg.marke), stand: Math.round(pg.stand), abstand: Math.round(pg.abstand), einmal: Math.round(pg.einmal || 0),
+        ist: ist ? { betrag: ist.betrag, datum: ist.datum } : undefined };
+    } catch (err) { kennzahlen = undefined; }
     return { format: "rueb-cockpit", version: 1, modul: "realcash", name: "Real Cash", link: "https://rueb-verwaltung.github.io/realcash/",
-      stand: new Date().toISOString(), tage: this.tage, eintraege: e };
+      stand: new Date().toISOString(), tage: this.tage, eintraege: e, kennzahlen };
   },
   async cockpitSchreiben() {
     await this.put(this.cockpitPfad, JSON.stringify(this.cockpit(), null, 1), "application/json");

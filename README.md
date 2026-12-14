@@ -61,3 +61,7 @@ Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, 
 ## Einmalzahlungen (ab 3.7, Datenformat 2)
 
 Posten mit `rhythmus: "einmalig"` und optional `datum: "JJJJ-MM-TT"` (dazu `tag`/`monat` aus dem Datum; ohne Datum = „Termin offen“). Mit Datum erscheinen sie im Kontenkalender. Ab 3.8 zählt jede geplante einmalige Ausgabe (auch Übertrag vom Konto), die nicht in der Vergangenheit liegt, **ab heute voll** bei „Heute mindestens“ – eigene Zeile „davon Einmalzahlungen“. Einmalige Eingänge (ab 3.9) zählen erst ab ihrem Datum als Plus (ohne Datum gar nicht); ein einmaliger Übertrag gilt beim Zielkonto als Eingang an seinem Datum. Die Vorschau im Formular zeigt bei einem Eingang den Planstand am Zahltag mit und ohne ihn. Nicht im Monatsschnitt und nicht im Excel-Export. Gibt es mindestens eine Einmalzahlung, trägt die Datei `schema: 2`; ältere Apps (Format 1) speichern dann nicht.
+
+## Sprachsteuerung (ab 4.0)
+
+Real Cash nimmt Aufträge der gemeinsamen Sprachsteuerung (`/sprachbefehl.js`) über `sessionStorage` „rb.auftrag“ an: `einmalzahlung` öffnet das ausgefüllte Formular, `kontostand` die Eingabe „Echter Kontostand“. Gespeichert wird erst nach Bestätigung. Für die Frage „Wie viel muss heute aufs Konto?“ schreibt Real Cash zusätzlich `kennzahlen` (Hauptkonto: Marke, Planstand, Abstand, Einmalzahlungen, echter Stand) in `Rüb Cockpit/realcash.json`.

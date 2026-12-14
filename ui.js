@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.9";
+const VERSION = "4.0";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -684,6 +684,37 @@ function planungBlatt() {
   });
 }
 
+/* ---------- Aufträge der Sprachsteuerung (sprachbefehl.js, gleicher Tab über sessionStorage) ----------
+   Gespeichert wird nie direkt: Real Cash öffnet das ausgefüllte Formular, Peter bestätigt. */
+async function kontostandEintragen(konto, wert = "") {
+  const ein = await eingabe("Echter Kontostand", { label: `${kurzKonto(konto)} heute`, wert, modus: "zahl", ok: "Eintragen", platzhalter: "z. B. 7.250,00",
+    hinweis: "Den Stand aus der Banking-App eintragen, nach allen heutigen Buchungen. Er wird nur mit der Marke verglichen, der Plan bleibt automatisch." });
+  if (ein == null || !ein.trim()) return;
+  const betrag = Math.round(zahl(ein) * 100) / 100;
+  if (Number.isNaN(betrag)) { status("Betrag ungültig", true); return; }
+  const datum = isoDatum(heute());
+  await aendern((x) => { x.einstellungen.istStand = { ...(x.einstellungen.istStand || {}), [konto]: { betrag, datum } }; }, "Eingetragen");
+}
+function auftragAusfuehren() {
+  let a = null;
+  try { a = JSON.parse(sessionStorage.getItem("rb.auftrag") || "null"); } catch (e) { a = null; }
+  if (!a || a.modul !== "realcash" || !S.daten || Date.now() - (a.zeit || 0) > 10 * 60e3) return;
+  sessionStorage.removeItem("rb.auftrag");
+  const d = S.daten, zahlText = (n) => Number(n).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (a.art === "einmalzahlung") {
+    formular({ id: uid(), richtung: a.richtung === "Zugang" ? "Zugang" : "Abgang", bezeichnung: a.bezeichnung || "", art: "Überweisung", rhythmus: "einmalig",
+      datum: a.datum || undefined, tag: 1, monat: 1, intervall: 1, betrag: Number(a.betrag) || 0, fixVariabel: a.richtung === "Zugang" ? "-" : "variabel",
+      kostenSparen: a.richtung === "Zugang" ? "-" : "Kosten", konto: hauptkonto(d) || "", verursacher: d.listen.verursacher[0] || "Gemeinschaft", notiz: "per Sprache", _neu: true });
+    status("Bitte prüfen und speichern");
+  }
+  if (a.art === "kontostand") {
+    const k = d.listen.konten.find((x) => a.konto && x.toLowerCase().includes(String(a.konto).toLowerCase())) || hauptkonto(d);
+    S.kalKonto = k;
+    kontostandEintragen(k, zahlText(a.betrag));
+  }
+}
+document.addEventListener("rb-auftrag", () => setTimeout(auftragAusfuehren, 50));
+
 /* ---------- Posten bearbeiten ---------- */
 function formular(p) {
   const d = S.daten, neu = !p || !!p._neu;
@@ -947,16 +978,7 @@ function bindeInhalt(main, b) {
   if (b === "kalender") {
     const svg = $("#kurve", main);
     if (svg) kurveBewegen(svg, kalenderAnsicht(kalender(S.kalKonto, (S.kalDatum || heute()).getFullYear()), LS.get("kalAnsicht", "gesamt")));
-    klick(main, "[data-abgleich]", async () => {
-      const konto = S.kalKonto;
-      const ein = await eingabe("Echter Kontostand", { label: `${kurzKonto(konto)} heute`, modus: "zahl", ok: "Eintragen", platzhalter: "z. B. 7.250,00",
-        hinweis: "Den Stand aus der Banking-App eintragen, nach allen heutigen Buchungen. Er wird nur mit der Marke verglichen, der Plan bleibt automatisch." });
-      if (ein == null || !ein.trim()) return;
-      const betrag = Math.round(zahl(ein) * 100) / 100;
-      if (Number.isNaN(betrag)) { status("Betrag ungültig", true); return; }
-      const datum = isoDatum(heute());
-      await aendern((x) => { x.einstellungen.istStand = { ...(x.einstellungen.istStand || {}), [konto]: { betrag, datum } }; }, "Eingetragen");
-    });
+    klick(main, "[data-abgleich]", () => kontostandEintragen(S.kalKonto));
     klick(main, "[data-ist-weg]", async () => {
       const konto = S.kalKonto;
       await aendern((x) => { const a = { ...(x.einstellungen.istStand || {}) }; delete a[konto]; x.einstellungen.istStand = a; }, "Entfernt");
@@ -1085,6 +1107,7 @@ async function start() {
     S.geladenUm = Date.now();
     render();
     standAktuell();
+    auftragAusfuehren();
     if (typeof VERBUND !== "undefined") VERBUND.start();
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();

@@ -1,5 +1,5 @@
 /* Datenerhalt: DATENFORMAT (Feld „schema“) zählt nur hoch, wenn sich der Aufbau ändert; eine ältere App überschreibt keine neuere Datei. */
-const DATENFORMAT = 1;
+const DATENFORMAT = 2;  // 2: Rhythmus „einmalig“ mit Datum (C42)
 /* Real Cash – Anmeldung und Speicher.
    Datenhaltung: eine JSON-Datei im eigenen OneDrive (Microsoft Graph), nichts anderswo.
    Ohne clientId in config.js läuft die App im Demo-Modus (Beispieldaten, nur in diesem Browser).

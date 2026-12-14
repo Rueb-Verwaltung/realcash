@@ -57,3 +57,7 @@ Code-Änderungen dürfen Inhalte (Aufgaben, Termine, Listen, Status) nie veränd
 ## Speicherort im OneDrive
 
 Alle App-Ordner liegen unter „Rüb-Verwaltung App“ (Unterordner Startseite, Kalender, Familie, Real Cash, Büro, Büro/Steuer, KI-Gedächtnis). Der Code nennt weiter die alten Pfade (z. B. „Kalender App/…“); `/ordner.js` lenkt sie um, sobald der neue Ordner existiert. Jeder Ordner wird einzeln geprüft, angelegt oder verschoben wird nichts. Test: `tests/ordner-test.js` im Repo der Startseite.
+
+## Einmalzahlungen (ab 3.7, Datenformat 2)
+
+Posten mit `rhythmus: "einmalig"` und `datum: "JJJJ-MM-TT"` (dazu `tag`/`monat` aus dem Datum). Sie wirken im Kontenkalender und bei „Heute mindestens“ (Bestand Monatsausgaben), nicht im Monatsschnitt und nicht im Excel-Export. Gibt es mindestens eine Einmalzahlung, trägt die Datei `schema: 2`; ältere Apps (Format 1) speichern dann nicht.

@@ -27,7 +27,8 @@ async function excelErzeugen(d = S.daten) {
 
   // Zeilen wie in der Excel: erst monatlich nach Zahltag, dann jährlich nach Datum
   const zeilen = [];
-  for (const p of [...d.posten].sort((a, b) => sortKey(a) - sortKey(b))) {
+  // Einmalzahlungen kennt die Excel-Vorlage nicht (nur Monat/Jahr) – sie bleiben in der App
+  for (const p of [...d.posten].filter((q) => q.rhythmus !== "einmalig").sort((a, b) => sortKey(a) - sortKey(b))) {
     const jr = p.rhythmus === "jährlich", iv = intervall(p);
     let notiz = p.notiz || "";
     if (jr && iv > 1) notiz = [`Fällig alle ${iv} Jahre${p.bezugsjahr ? ` (nächstes Mal ${p.bezugsjahr})` : ""}, Betrag je Fälligkeit ${eur(p.betrag)} – hier als Jahresdurchschnitt`, notiz].filter(Boolean).join(" | ");

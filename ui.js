@@ -3,7 +3,7 @@
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
 
-const VERSION = "3.6";
+const VERSION = "3.7";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 Object.assign(S, {
@@ -311,11 +311,13 @@ function postenZeile(p) {
   if (p.kostenSparen === "Sparen") merkmale.push("Sparen");
   if (p.fixVariabel === "variabel") merkmale.push("variabel");
   if (intervall(p) > 1) merkmale.push(`alle ${intervall(p)} J.`);
-  const haupt = p.rhythmus === "jährlich" ? eur(p.betrag) : eur(mw);
-  const neben = p.rhythmus === "jährlich" ? `${eur(mw)} / Monat` : `${eur0(mw * 12)} / Jahr`;
+  const einmal = p.rhythmus === "einmalig", ed = einmal ? einmalDatum(p) : null, vorbei = ed && ed < heute();
+  if (vorbei) merkmale.push("vorbei");
+  const haupt = p.rhythmus === "jährlich" || einmal ? eur(p.betrag) : eur(mw);
+  const neben = einmal ? (ed ? langDatum(ed) : "ohne Datum") : p.rhythmus === "jährlich" ? `${eur(mw)} / Monat` : `${eur0(mw * 12)} / Jahr`;
   const kontoText = p.richtung === "Übertrag" ? `${kurzKonto(p.konto)} → ${kurzKonto(p.zielkonto)}` : kurzKonto(p.konto);
   return `<li><button class="zeile" data-edit="${p.id}">
-    <span class="datum"><b class="num">${p.tag}.</b>${p.rhythmus === "jährlich" ? MON_KURZ[(p.monat || 1) - 1] : "mtl."}</span>
+    <span class="datum"><b class="num">${einmal && ed ? ed.getDate() : p.tag}.</b>${einmal && ed ? `${MON_KURZ[ed.getMonth()]} ${String(ed.getFullYear()).slice(2)}` : p.rhythmus === "jährlich" ? MON_KURZ[(p.monat || 1) - 1] : "mtl."}</span>
     <span class="zeile-haupt">
       <span class="zeile-titel" style="display:block">${esc(p.bezeichnung)}</span>
       <span class="zeile-sub"><span>${esc(kontoText)}</span>${merkmale.map((m) => `<span class="merkmal">${m}</span>`).join("")}${!p.betrag && p.richtung !== "Übertrag" ? `<span class="merkmal null">0 €</span>` : ""}</span>
@@ -326,7 +328,7 @@ function postenZeile(p) {
 function viewPlan() {
   const f = S.filter, d = S.daten;
   const liste = d.posten.filter((p) => postenPasst(p, f)).sort((a, b) => sortKey(a) - sortKey(b));
-  const mon = liste.filter((p) => p.rhythmus !== "jährlich"), jahr = liste.filter((p) => p.rhythmus === "jährlich");
+  const mon = liste.filter((p) => p.rhythmus === "monatlich" || !p.rhythmus), jahr = liste.filter((p) => p.rhythmus === "jährlich"), einmal = liste.filter((p) => p.rhythmus === "einmalig");
   const summe = liste.filter((p) => p.richtung !== "Übertrag").reduce((s, p) => s + (p.richtung === "Zugang" ? 1 : -1) * monatswert(p), 0);
   const opt = (v, t) => `<option value="${esc(v)}" ${f.merkmal === v ? "selected" : ""}>${esc(t)}</option>`;
   const seg = (v, t) => `<button type="button" data-richtung="${v}" aria-pressed="${f.richtung === v}">${t}</button>`;
@@ -337,7 +339,7 @@ function viewPlan() {
       <input class="feld-klein suche" type="search" placeholder="Suchen" value="${esc(f.text)}" id="suche" aria-label="Posten suchen" enterkeyhint="search">
       <select class="feld-klein" id="merkmal" aria-label="Filter">
         ${opt("", "Alle Merkmale")}${opt("ks:Kosten", "Kosten")}${opt("ks:Sparen", "Sparen")}${opt("fv:fix", "fix")}${opt("fv:variabel", "variabel")}
-        ${opt("rh:monatlich", "monatlich")}${opt("rh:jährlich", "jährlich")}
+        ${opt("rh:monatlich", "monatlich")}${opt("rh:jährlich", "jährlich")}${opt("rh:einmalig", "einmalig")}
         ${d.listen.konten.map((k) => opt("konto:" + k, "Konto: " + kurzKonto(k))).join("")}
         ${d.listen.verursacher.map((k) => opt("ver:" + k, "Verursacher: " + k)).join("")}
       </select>
@@ -349,6 +351,7 @@ function viewPlan() {
   </div>
   ${mon.length ? `<section class="karte"><h2>Monatlich</h2><ul class="liste">${mon.map(postenZeile).join("")}</ul></section>` : ""}
   ${jahr.length ? `<section class="karte"><h2>Jährlich</h2><ul class="liste">${jahr.map(postenZeile).join("")}</ul></section>` : ""}
+  ${einmal.length ? `<section class="karte"><h2>Einmalig geplant</h2><p class="leise" style="margin:0 0 6px">Zählt im Kalender und bei „Heute mindestens“, nicht im Monatsschnitt.</p><ul class="liste">${einmal.map(postenZeile).join("")}</ul></section>` : ""}
   ${!liste.length ? `<p class="leer" style="text-align:center;margin:32px 0">${d.posten.length ? "Keine Posten zu diesem Filter." : "Noch keine Posten. Mit dem Plus-Knopf legt ihr den ersten an."}</p>` : ""}`;
   return { html, werkzeug, plus: "Neuen Posten anlegen" };
 }
@@ -692,7 +695,8 @@ function formular(p) {
   const seg = (name, wert, opts) => `<div class="segment" role="group">${opts.map(([w, t]) => `<button type="button" data-seg="${name}" data-wert="${esc(w)}" aria-pressed="${wert === w}">${t}</button>`).join("")}</div>`;
   const sel = (name, wert, opts, anzeige = (o) => o) => `<select name="${name}" id="f-${name}">${[...new Set([...(opts || []), ...(wert && !opts.includes(wert) ? [wert] : [])])].map((o) => `<option value="${esc(o)}" ${o === wert ? "selected" : ""}>${esc(anzeige(o))}</option>`).join("")}<option value="__neu">Neu …</option></select>`;
   const zeichne = () => {
-    const ub = v.richtung === "Übertrag", jr = v.rhythmus === "jährlich";
+    const ub = v.richtung === "Übertrag", jr = v.rhythmus === "jährlich", em = v.rhythmus === "einmalig";
+    if (em) { v.betragAuto = false; v.datum ||= isoDatum(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)); }
     const tage = Array.from({ length: 31 }, (_, i) => i + 1);
     const inhalt = `
       <div class="feldgruppe">
@@ -702,12 +706,12 @@ function formular(p) {
       </div>
       <div class="gruppen-titel">Betrag und Termin</div>
       <div class="feldgruppe">
-        <div class="seg-feld">${seg("rhythmus", v.rhythmus, [["monatlich", "Monatlich"], ["jährlich", "Jährlich"]])}</div>
-        ${ub ? `<div class="seg-feld">${seg("betragAuto", v.betragAuto ? "1" : "0", [["1", "Summe Zielkonto"], ["0", "Fester Betrag"]])}</div>` : ""}
-        ${ub && v.betragAuto ? `<div class="feld"><span class="lbl">Betrag</span><span class="num">${eur(uebertragBetrag(v))}</span></div>` :
-          `<div class="feld"><label for="f-betrag">${jr ? "Betrag pro Zahlung" : "Betrag pro Monat"}</label><input id="f-betrag" name="betrag" inputmode="decimal" value="${v.betrag ? zahlFeld(v.betrag) : ""}" placeholder="0,00 €"></div>`}
+        <div class="seg-feld">${seg("rhythmus", v.rhythmus, [["monatlich", "Monatlich"], ["jährlich", "Jährlich"], ["einmalig", "Einmalig"]])}</div>
+        ${ub && !em ? `<div class="seg-feld">${seg("betragAuto", v.betragAuto ? "1" : "0", [["1", "Summe Zielkonto"], ["0", "Fester Betrag"]])}</div>` : ""}
+        ${ub && v.betragAuto && !em ? `<div class="feld"><span class="lbl">Betrag</span><span class="num">${eur(uebertragBetrag(v))}</span></div>` :
+          `<div class="feld"><label for="f-betrag">${em ? "Betrag" : jr ? "Betrag pro Zahlung" : "Betrag pro Monat"}</label><input id="f-betrag" name="betrag" inputmode="decimal" value="${v.betrag ? zahlFeld(v.betrag) : ""}" placeholder="0,00 €"></div>`}
         ${jr ? `<div class="feld"><label for="f-monat">Monat</label><select id="f-monat" name="monat">${MONATE.map((m, i) => `<option value="${i + 1}" ${v.monat === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select></div>` : ""}
-        <div class="feld"><label for="f-tag">${jr ? "Tag" : "Zahltag im Monat"}</label><select id="f-tag" name="tag">${tage.map((t) => `<option ${v.tag === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+        ${em ? `<div class="feld"><label for="f-datum">Datum</label><input type="date" id="f-datum" name="datum" value="${esc(v.datum || "")}"></div>` : `<div class="feld"><label for="f-tag">${jr ? "Tag" : "Zahltag im Monat"}</label><select id="f-tag" name="tag">${tage.map((t) => `<option ${v.tag === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>`}
         ${jr ? `<div class="feld"><label for="f-iv">Wiederholung</label><select id="f-iv" name="intervall">${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${intervall(v) === i ? "selected" : ""}>${i === 1 ? "jedes Jahr" : `alle ${i} Jahre`}</option>`).join("")}</select></div>
           ${intervall(v) > 1 ? `<div class="feld"><label for="f-bj">Nächstes Mal im Jahr</label><input id="f-bj" name="bezugsjahr" inputmode="numeric" value="${v.bezugsjahr || new Date().getFullYear()}"></div>` : ""}` : ""}
       </div>
@@ -757,6 +761,7 @@ function formular(p) {
       if (!v.bezeichnung.trim()) { $("#f-bez").focus(); status("Bitte eine Bezeichnung eingeben", true); return; }
       if (Number.isNaN(v.betrag)) { $("#f-betrag").focus(); status("Betrag ungültig", true); return; }
       if (v.richtung === "Übertrag" && !v.zielkonto) { status("Bitte ein Zielkonto wählen", true); return; }
+      if (v.rhythmus === "einmalig" && !einmalDatum(v)) { $("#f-datum")?.focus(); status("Bitte ein Datum wählen", true); return; }
       $("#dlg").close();
       await aendern((x) => {
         x.listen = { ...x.listen, konten: [...new Set([...x.listen.konten, ...listen.konten])], verursacher: [...new Set([...x.listen.verursacher, ...listen.verursacher])], arten: [...new Set([...x.listen.arten, ...listen.arten])] };
@@ -785,18 +790,23 @@ function formular(p) {
     const el = $("#vorschau"); if (!el) return;
     if (Number.isNaN(v.betrag)) { el.textContent = "Bitte einen gültigen Betrag eingeben, z. B. 49,90"; return; }
     const mw = monatswert(v);
+    if (v.rhythmus === "einmalig") { const t = einmalDatum(v); el.textContent = t ? `einmalig am ${langDatum(t)}${t < heute() ? " (liegt in der Vergangenheit)" : ""}` : "Bitte ein Datum wählen"; return; }
     el.textContent = v.rhythmus === "jährlich" ? `entspricht ${eur(mw)} pro Monat` : `entspricht ${eur(mw * 12)} pro Jahr`;
   };
   zeichne();
   if (neu) setTimeout(() => $("#f-bez")?.focus(), 80);
 }
 // eine Kopie nur mit den Feldern, die zur gewählten Art gehören (wie Version 2.6)
+const POSTEN_FELDER = ["id", "richtung", "bezeichnung", "art", "rhythmus", "tag", "betrag", "fixVariabel", "kostenSparen", "konto", "verursacher", "notiz", "monat", "intervall", "bezugsjahr", "zielkonto", "betragAuto", "verknuepft", "datum", "_neu"];
 function bereinigen(v) {
-  const p = { id: v.id, richtung: v.richtung, bezeichnung: v.bezeichnung.trim(), art: v.art, rhythmus: v.rhythmus, tag: v.tag || 1,
+  // Felder, die diese Version nicht kennt (neuere App), bleiben unverändert erhalten
+  const fremd = Object.fromEntries(Object.entries(v).filter(([k]) => !POSTEN_FELDER.includes(k)));
+  const p = { ...fremd, id: v.id, richtung: v.richtung, bezeichnung: v.bezeichnung.trim(), art: v.art, rhythmus: v.rhythmus, tag: v.tag || 1,
     betrag: Math.round((v.betrag || 0) * 100) / 100, fixVariabel: v.fixVariabel, kostenSparen: v.kostenSparen,
     konto: v.konto, verursacher: v.verursacher, notiz: v.notiz || "" };
   if (v.rhythmus === "jährlich") { p.monat = v.monat || 1; p.intervall = v.intervall || 1; if (p.intervall > 1) p.bezugsjahr = v.bezugsjahr || new Date().getFullYear(); }
-  if (v.richtung === "Übertrag") { p.zielkonto = v.zielkonto; p.betragAuto = !!v.betragAuto; p.fixVariabel = "-"; p.kostenSparen = "-"; }
+  if (v.rhythmus === "einmalig") { p.datum = v.datum; const t = einmalDatum(v); if (t) { p.tag = t.getDate(); p.monat = t.getMonth() + 1; } }
+  if (v.richtung === "Übertrag") { p.zielkonto = v.zielkonto; p.betragAuto = v.rhythmus === "einmalig" ? false : !!v.betragAuto; p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.richtung === "Zugang") { p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.verknuepft) p.verknuepft = v.verknuepft;
   return p;

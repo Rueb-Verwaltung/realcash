@@ -36,8 +36,11 @@ function intervall(p) { return p.rhythmus === "jährlich" ? Math.max(1, p.interv
 // Durchschnittlicher Monatsbetrag eines Postens (wie Spalte "Monatsbetrag")
 function monatswert(p, d = S.daten) {
   if (p.richtung === "Übertrag") return uebertragBetrag(p, d);
+  if (p.rhythmus === "einmalig") return 0;
   return p.rhythmus === "jährlich" ? p.betrag / 12 / intervall(p) : p.betrag;
 }
+// Einmalzahlung (C42): fester Tag im Format JJJJ-MM-TT
+const einmalDatum = (p) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(p.datum || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 const jahreswert = (p, d) => monatswert(p, d) * 12;
 // Übertrag mit "automatisch": Summe aller Abgänge des Zielkontos (wie C24-Formel in Excel)
 function uebertragBetrag(p, d = S.daten) {
@@ -45,7 +48,7 @@ function uebertragBetrag(p, d = S.daten) {
   return d.posten.filter((q) => q.richtung === "Abgang" && q.konto === p.zielkonto).reduce((s, q) => s + monatswert(q, d), 0);
 }
 // Betrag pro Zahlung (für Kalender)
-function zahlbetrag(p, d = S.daten) { return p.richtung === "Übertrag" ? uebertragBetrag(p, d) : p.betrag; }
+function zahlbetrag(p, d = S.daten) { return p.richtung === "Übertrag" && p.rhythmus !== "einmalig" ? uebertragBetrag(p, d) : p.betrag; }
 
 function uebersicht(d = S.daten) {
   const sum = (f) => d.posten.filter(f).reduce((s, p) => s + monatswert(p, d), 0);
@@ -74,7 +77,10 @@ function buchungen(jahr, d = S.daten) {
   for (const p of d.posten) {
     const wert = zahlbetrag(p, d);
     const termine = [];
-    if (p.rhythmus === "jährlich") {
+    if (p.rhythmus === "einmalig") {
+      const t = einmalDatum(p);
+      if (t && t.getFullYear() === jahr) termine.push(t);
+    } else if (p.rhythmus === "jährlich") {
       const iv = intervall(p);
       if (iv > 1 && p.bezugsjahr && ((jahr - p.bezugsjahr) % iv + iv) % iv !== 0) continue;
       const m = p.monat || 1;
@@ -416,10 +422,12 @@ function normalisieren(d) {
   for (const p of d.posten) {
     p.id ||= uid();
     p.betrag = Number(p.betrag) || 0;
-    if (p.rhythmus !== "jährlich") p.rhythmus = "monatlich";
+    if (p.rhythmus !== "jährlich" && p.rhythmus !== "einmalig") p.rhythmus = "monatlich";
     for (const k of [p.konto, p.zielkonto]) if (k && !d.listen.konten.includes(k)) d.listen.konten.push(k);
     if (p.verursacher && !d.listen.verursacher.includes(p.verursacher)) d.listen.verursacher.push(p.verursacher);
   }
+  // Datenformat 2 nur, wenn es Einmalzahlungen gibt; ältere Apps (Format 1) speichern dann nicht
+  if (d.posten.some((p) => p.rhythmus === "einmalig")) d.schema = Math.max(Number(d.schema) || 1, 2);
   return d;
 }
 
@@ -460,7 +468,7 @@ function postenPasst(p, f) {
   }
   return true;
 }
-const sortKey = (p) => (p.rhythmus === "jährlich" ? 100 + (p.monat || 1) * 32 + (p.tag || 1) : p.tag || 1);
+const sortKey = (p) => (p.rhythmus === "einmalig" ? 1000 + (einmalDatum(p)?.getTime() || 0) / 864e5 : p.rhythmus === "jährlich" ? 100 + (p.monat || 1) * 32 + (p.tag || 1) : p.tag || 1);
 
 /* ---------- Vermögen ---------- */
 const VTYP = {

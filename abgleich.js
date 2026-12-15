@@ -87,7 +87,7 @@ function kontoauszugZeigen(konto, auszug, dateiname) {
   const zeile = (titel, sub, betrag, klasse = "") => `<li><div class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(titel)}</span><span class="zeile-sub">${sub}</span></span><b class="num ${klasse}">${eur(betrag)}</b></div></li>`;
   const block = (titel, n, inhalt, offen) => n ? `<details class="abgleich-block"${offen ? " open" : ""}><summary><b>${titel}</b><span class="neben">${n}</span></summary><ul class="liste">${inhalt}</ul></details>` : "";
   const html = blattHtml("Kontoauszug abgleichen", `
-    <p class="hinweis" style="margin-top:0">${esc(kurzKonto(konto))} · ${tag(auszug.von)} bis ${tag(auszug.bis)} · ${auszug.buchungen.length} Buchungen. Die Datei bleibt auf diesem Gerät.</p>
+    <p class="hinweis" style="margin-top:0">${esc(kurzKonto(konto))} · ${tag(auszug.von)} bis ${tag(auszug.bis)} · ${auszug.buchungen.length} Buchungen. ${/^Abruf/.test(dateiname || "") ? "Direkt von der Bank abgerufen, nichts gespeichert." : "Die Datei bleibt auf diesem Gerät."}</p>
     <div class="kal-zahlen num">
       <div class="kal-zahl"><span>Wie geplant</span><b class="pos">${e.passt.length}</b></div>
       <div class="kal-zahl"><span>Betrag weicht ab</span><b class="${e.abweichend.length ? "neg" : ""}">${e.abweichend.length}</b></div>

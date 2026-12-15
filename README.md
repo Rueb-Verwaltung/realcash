@@ -71,3 +71,20 @@ Real Cash nimmt Aufträge der gemeinsamen Sprachsteuerung (`/sprachbefehl.js`) �
 Kalender › Kontostand › „Kontoauszug abgleichen“: CSV-Export aus dem Online-Banking wählen (ING, Sparkasse, Volksbank – Spalten werden am Kopf erkannt).
 Die App zeigt: wie geplant, Betrag weicht ab, geplant aber nicht gefunden, nicht im Plan, Kontostand laut Auszug.
 Die Datei wird nur auf dem Gerät gelesen, nichts gespeichert. Den Kontostand übernehmt ihr mit einem Tipp (nur bei aktuellem Auszug, höchstens 3 Tage alt).
+
+## Konten abrufen per FinTS (C71)
+
+Knopf **Konten abrufen** beim Kontostand (Kalender). Weg: App → eigene Brücke (`bruecke/`, Cloudflare Worker) → Bank.
+
+- **Einmalig:** FinTS-Registrierung (Registrierungsnummer) und Brücke einrichten (`bruecke/LIESMICH.md`), beides unter *Konten verbinden* eintragen, Bank hinzufügen, Konten zuordnen (Konto in Real Cash, Kredit oder Bausparvertrag).
+- **Täglich:** Beim ersten Öffnen am Tag fragt Real Cash einmal nach dem Abruf. PIN eingeben, ggf. in der Banking-App freigeben.
+- **Ergebnis:** Saldo und Umsätze der letzten 35 Tage gehen in den Kontoauszug-Abgleich (C45). Bei Krediten und Bausparverträgen erscheint der Bank-Saldo neben dem fortgeschriebenen Wert, und Real Cash übernimmt ihn erst nach „Übernehmen“ und Rückfrage.
+- **Datenschutz:**
+  - PIN und TAN werden nie gespeichert. Die PIN liegt nur im Arbeitsspeicher, bis die Seite geschlossen wird.
+  - Auf dem Gerät (`localStorage` „rc.fints“) liegen Brücken-Adresse, Registrierungsnummer, Login-Name, Bank-Parameter und die Zuordnung, nichts davon im Repo.
+  - Die Brücke speichert und protokolliert nichts.
+- **Bibliothek:** lib-fints 1.7.0 (LGPL-2.1-or-later), wird erst beim Abruf geladen. Siehe `lib/lib-fints-bau/LIESMICH.md`.
+- **Grenzen:**
+  - C24 Bank bietet kein FinTS, also weiter per CSV-Abgleich.
+  - Ob die LBS FinTS anbietet, ist offen. Die Institutsliste kommt mit der Registrierung.
+  - Ein stiller Abruf ohne PIN-Eingabe ist bewusst nicht gebaut.

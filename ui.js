@@ -511,6 +511,7 @@ function viewKalender() {
     <div class="hw-aktionen" style="margin-top:10px">
       <button class="knopf-klein primaer" data-abgleich>${ist ? "Neu eintragen" : "Echten Kontostand eintragen"}</button>
       ${DEMO ? "" : `<button class="knopf-klein" data-auszug>Kontoauszug abgleichen</button>`}
+      ${DEMO ? "" : `<button class="knopf-klein" data-fints>Konten abrufen</button>`}
       ${ist ? `<button class="knopf-klein" data-ist-weg>Entfernen</button>` : ""}
     </div>` : ""}
   </section>` : ""}
@@ -991,6 +992,7 @@ function bindeInhalt(main, b) {
     if (svg) kurveBewegen(svg, kalenderAnsicht(kalender(S.kalKonto, (S.kalDatum || heute()).getFullYear()), LS.get("kalAnsicht", "gesamt")));
     klick(main, "[data-abgleich]", () => kontostandEintragen(S.kalKonto));
     klick(main, "[data-auszug]", () => kontoauszugWaehlen(S.kalKonto));
+    klick(main, "[data-fints]", () => { const c = fintsLesen(); if (fintsBereit(c) && c.zugaenge.length) fintsAbrufen(); else fintsVerwalten(); });
     klick(main, "[data-ist-weg]", async () => {
       const konto = S.kalKonto;
       await aendern((x) => { const a = { ...(x.einstellungen.istStand || {}) }; delete a[konto]; x.einstellungen.istStand = a; }, "Entfernt");
@@ -1121,6 +1123,7 @@ async function start() {
     standAktuell();
     auftragAusfuehren();
     if (typeof VERBUND !== "undefined") VERBUND.start();
+    if (!DEMO && typeof fintsTaeglich === "function") setTimeout(fintsTaeglich, 800);
     if (!DEMO) familieDarlehenLesen().then((f) => { S.familieDarlehen = f; if (f && f.darlehen.length && !blattOffen()) render(); }).catch((e) => console.warn("Familie-Darlehen", e));
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();

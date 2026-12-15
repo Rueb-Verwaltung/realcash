@@ -1,0 +1,14 @@
+# Real Cash – FinTS-Brücke. Keine Geheimnisse hier: weder PIN noch Zugangsdaten noch Registrierungsnummer.
+name = "realcash-bruecke"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Protokolle aus: der Worker schreibt ohnehin nichts, so landen auch keine Aufrufdaten im Dashboard
+[observability]
+enabled = false
+
+[vars]
+ERLAUBTER_URSPRUNG = "https://rueb-verwaltung.github.io"
+# Bank-Hosts: exakt oder mit *. für Unter-Hosts. Sparkasse/LBS: Host aus der Institutsliste der DK ergänzen (kommt mit der Registrierung).
+BANK_HOSTS = "fints.ing.de"

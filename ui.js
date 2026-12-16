@@ -760,7 +760,7 @@ function formular(p) {
         ${jr ? `<div class="feld"><label for="f-iv">Wiederholung</label><select id="f-iv" name="intervall">${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${intervall(v) === i ? "selected" : ""}>${i === 1 ? "jedes Jahr" : `alle ${i} Jahre`}</option>`).join("")}</select></div>
           ${intervall(v) > 1 ? `<div class="feld"><label for="f-bj">Nächstes Mal im Jahr</label><input id="f-bj" name="bezugsjahr" inputmode="numeric" value="${v.bezugsjahr || new Date().getFullYear()}"></div>` : ""}` : ""}
       </div>
-      ${v.rhythmus === "monatlich" && !ub ? `<div class="feldgruppe"><div class="feld block"><label for="f-staffel">Staffel (optional) – je Zeile: ab Datum und neuer Betrag</label><textarea id="f-staffel" name="staffeltext" rows="2" placeholder="01.01.2028 860,00">${esc((v.staffel || []).map((s) => `${s.ab.slice(8, 10)}.${s.ab.slice(5, 7)}.${s.ab.slice(0, 4)} ${zahlFeld(s.betrag)}`).join("\n"))}</textarea></div></div>` : ""}
+      ${v.rhythmus === "monatlich" && !ub ? `<div class="feldgruppe"><div class="feld block"><label for="f-staffel">Staffel (optional) – je Zeile: ab Datum und neuer Betrag</label><textarea id="f-staffel" name="staffeltext" rows="2" data-kein-diktat placeholder="01.01.2028 860,00">${esc((v.staffel || []).map((s) => `${s.ab.slice(8, 10)}.${s.ab.slice(5, 7)}.${s.ab.slice(0, 4)} ${zahlFeld(s.betrag)}`).join("\n"))}</textarea></div></div>` : ""}
       <p class="vorschau num" id="vorschau"></p>
       <div class="gruppen-titel">Zuordnung</div>
       <div class="feldgruppe">

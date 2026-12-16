@@ -393,3 +393,5 @@ select.feld-klein { text-align-last: left; padding-right: 30px; background-posit
 .abgleich-block summary::-webkit-details-marker { display: none; }
 .abgleich-block .zeile { display: flex; align-items: center; gap: 10px; }
 .abgleich-block .zeile-haupt { flex: 1; min-width: 0; }
+
+.ab-reg-knopf { display: flex; justify-content: flex-end; padding: 0 0 10px; }

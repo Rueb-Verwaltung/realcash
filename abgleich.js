@@ -68,6 +68,34 @@ function abgleichen(auszug, konto, d = S.daten) {
   const ungeplant = frei.filter((b) => !benutzt.has(b.i)).sort((a, b) => Math.abs(b.betrag) - Math.abs(a.betrag));
   return { plan, passt, abweichend, fehlt, ungeplant };
 }
+/* C70: „Nicht im Plan“ gegen unbestätigte (vorerfasste) Zeilen der verknüpften Excel-Register prüfen.
+   Gleicher Betrag (±1 Cent), Datum ±10 Tage. Bestätigt wird erst per Tipp auf „Zahlung passt“ (Markierung in Excel verschwindet). */
+const serialVon = (d) => (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 864e5;
+async function registerAbgleich(auszug, ungeplant, d = S.daten) {
+  const regs = vListe(d).filter((v) => v.register && v.register.id && v.register.blatt);
+  if (DEMO || !regs.length || !ungeplant.length) return [];
+  const treffer = [], frei = new Set(ungeplant.map((b) => b.i));
+  const von = serialVon(auszug.von) - 15, bis = serialVon(auszug.bis) + 15;
+  for (const imm of regs) {
+    let tab; try { tab = await REG.laden(imm.register); } catch { continue; }
+    const sp = regSpalten(tab.kopf);
+    if (sp.datum < 0 || sp.betrag < 0) continue;
+    const kand = tab.werte.map((z, i) => i).filter((i) => { const z = tab.werte[i]; return typeof z[sp.datum] === "number" && z[sp.datum] >= von && z[sp.datum] <= bis && typeof z[sp.betrag] === "number" && z[sp.betrag] !== 0; });
+    if (!kand.length) continue;
+    try { await REG.markierungen(imm.register, tab, kand); } catch { continue; }
+    for (const i of kand) {
+      if (!tab.offen.has(i)) continue;
+      const z = tab.werte[i], betrag = Math.abs(z[sp.betrag]);
+      const ab = sp.richtung >= 0 ? (/ab|aus/i.test(tab.text[i][sp.richtung]) && !/zu/i.test(tab.text[i][sp.richtung]) ? -1 : 1) : 0;
+      const b = ungeplant.filter((b) => frei.has(b.i) && Math.abs(Math.abs(b.betrag) - betrag) < 0.015 && (!ab || Math.sign(b.betrag) === ab) && Math.abs(serialVon(b.datum) - z[sp.datum]) <= 10)
+        .sort((x, y) => Math.abs(serialVon(x.datum) - z[sp.datum]) - Math.abs(serialVon(y.datum) - z[sp.datum]))[0];
+      if (!b) continue;
+      frei.delete(b.i);
+      treffer.push({ imm, tab, i, b, titel: (sp.titel >= 0 && tab.text[i][sp.titel]) || (sp.person >= 0 && tab.text[i][sp.person]) || "Register-Zeile", datum: tab.text[i][sp.datum] });
+    }
+  }
+  return treffer;
+}
 function kontoauszugWaehlen(konto) {
   const inp = document.createElement("input");
   inp.type = "file"; inp.accept = ".csv,text/csv,text/plain";
@@ -97,6 +125,7 @@ function kontoauszugZeigen(konto, auszug, dateiname) {
     </div>
     ${block("Betrag weicht ab", e.abweichend.length, e.abweichend.map((x) => zeile(x.p.p.bezeichnung, `<span>geplant ${eur(x.p.betrag)} · gebucht ${tag(x.b.datum)}</span><span class="neg">${x.diff > 0 ? "+" : "−"}${eur(Math.abs(x.diff))}</span>`, x.b.betrag)).join(""), true)}
     ${block("Geplant, aber nicht gefunden", e.fehlt.length, e.fehlt.map((x) => zeile(x.p.p.bezeichnung, `<span>fällig ${tag(x.p.datum)}</span>`, x.p.betrag, "leise")).join(""), true)}
+    <div id="ab-reg">${!DEMO && e.ungeplant.length && vListe(S.daten).some((v) => v.register) ? `<p class="hinweis">Excel-Register werden auf vorerfasste Zahlungen geprüft …</p>` : ""}</div>
     ${block("Nicht im Plan", e.ungeplant.length, e.ungeplant.slice(0, 30).map((b) => zeile(b.name || b.zweck || "Buchung", `<span>${tag(b.datum)}</span>${b.zweck && b.name ? `<span>${esc(b.zweck.slice(0, 60))}</span>` : ""}`, b.betrag)).join(""), false)}
     ${block("Wie geplant", e.passt.length, e.passt.map((x) => zeile(x.p.p.bezeichnung, `<span>${tag(x.b.datum)}</span>`, x.b.betrag, "pos")).join(""), false)}
     <p class="hinweis">Abgleich: gleicher Betrag ±6 Tage, sonst ähnlicher Betrag (±10 %) mit passendem Namen. Nichts wird gespeichert.</p>`,
@@ -104,5 +133,16 @@ function kontoauszugZeigen(konto, auszug, dateiname) {
   const dlg = blattOeffnen(html);
   const k = $("#ab-stand", dlg);
   if (k) k.addEventListener("click", () => { dlg.close(); kontostandEintragen(konto, Number(auszug.saldo).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })); });
+  e.register = registerAbgleich(auszug, e.ungeplant).catch(() => []).then((t) => {
+    const ort = $("#ab-reg", dlg); if (!ort) return t;
+    ort.innerHTML = t.length ? `<details class="abgleich-block" open><summary><b>Im Excel-Register vorerfasst</b><span class="neben">${t.length}</span></summary><ul class="liste">${t.map((x, n) => `<li><div class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub"><span>${esc(x.imm.name)} · Register ${esc(x.datum)} · gebucht ${tag(x.b.datum)}</span></span></span><b class="num">${eur(x.b.betrag)}</b></div><div class="ab-reg-knopf"><button type="button" class="knopf" data-rg-ok="${n}">Zahlung passt</button></div></li>`).join("")}</ul>
+      <p class="hinweis">Gleicher Betrag, Datum ±10 Tage. „Zahlung passt“ entfernt die Markierung „vorerfasst“ in Excel.</p></details>` : "";
+    ort.querySelectorAll("[data-rg-ok]").forEach((btn) => btn.addEventListener("click", async () => {
+      const x = t[+btn.dataset.rgOk]; btn.disabled = true;
+      try { await REG.bestaetigen(x.imm.register, x.tab, x.i); btn.outerHTML = `<span class="pos">In Excel bestätigt</span>`; status("In Excel bestätigt"); }
+      catch (err) { btn.disabled = false; fehler(err); }
+    }));
+    return t;
+  });
   return e;
 }

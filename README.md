@@ -88,3 +88,7 @@ Knopf **Konten abrufen** beim Kontostand (Kalender). Weg: App → eigene Brücke
   - C24 Bank bietet kein FinTS, also weiter per CSV-Abgleich.
   - Ob die LBS FinTS anbietet, ist offen. Die Institutsliste kommt mit der Registrierung.
   - Ein stiller Abruf ohne PIN-Eingabe ist bewusst nicht gebaut.
+
+## Abgleich mit dem Excel-Register (C70)
+
+Beim Kontoauszug-Abgleich prüft Real Cash die Buchungen „Nicht im Plan“ zusätzlich gegen vorerfasste (farbig markierte) Zeilen der verknüpften Excel-Register: gleicher Betrag, Datum ±10 Tage. Treffer stehen unter „Im Excel-Register vorerfasst“. Erst „Zahlung passt“ entfernt die Markierung in Excel; die Real-Cash-Datendatei bleibt unberührt.

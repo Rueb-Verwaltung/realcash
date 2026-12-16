@@ -92,3 +92,9 @@ Knopf **Konten abrufen** beim Kontostand (Kalender). Weg: App → eigene Brücke
 ## Abgleich mit dem Excel-Register (C70)
 
 Beim Kontoauszug-Abgleich prüft Real Cash die Buchungen „Nicht im Plan“ zusätzlich gegen vorerfasste (farbig markierte) Zeilen der verknüpften Excel-Register: gleicher Betrag, Datum ±10 Tage. Treffer stehen unter „Im Excel-Register vorerfasst“. Erst „Zahlung passt“ entfernt die Markierung in Excel; die Real-Cash-Datendatei bleibt unberührt.
+
+## Staffelmiete und Mieteingang (C74)
+
+Monatliche Posten können eine **Staffel** haben (Posten bearbeiten → „Staffel“, je Zeile `01.01.2028 860,00`). Der Plan rechnet ab dem Datum mit dem neuen Betrag; davor gilt der Grundbetrag.
+
+Beim Kontoauszug-Abgleich prüft Real Cash Mieteingänge („Miete“/„Pacht“ im Namen) gegen diesen Soll-Betrag. Nur wenn sie fehlen oder zu niedrig sind, erscheint auf der Startseite „Miete prüfen: …“. Geht die Miete später ein, verschwindet der Hinweis beim nächsten Abgleich. Der Hinweis wird nur auf diesem Gerät gemerkt; einen Brief an den Mieter schreibt die App nicht.

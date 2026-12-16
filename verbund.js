@@ -27,6 +27,7 @@ const VERBUND = {
     for (const x of empfehlungen(d).filter((x) => x.stufe === "wichtig")) {
       e.push({ id: "hinweis-" + x.id, art: "hinweis", titel: x.titel, datum: this.iso(h), person: "" });
     }
+    try { for (const x of mietHinweise()) e.push({ id: "miete-" + x.id, art: "hinweis", titel: x.text, datum: this.iso(h), person: "" }); } catch (err) { /* ohne Abgleich keine Hinweise */ }
     e.sort((a, b) => a.datum.localeCompare(b.datum));
     // Kennzahlen für die Sprachfrage „Wie viel muss heute aufs Konto?“ (zusätzliches Feld, ältere Leser ignorieren es)
     let kennzahlen;

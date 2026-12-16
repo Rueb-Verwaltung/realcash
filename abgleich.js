@@ -61,6 +61,12 @@ function abgleichen(auszug, konto, d = S.daten) {
     const name = woerter(p.p.bezeichnung);
     t = im.filter((b) => Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.1 && name.some((w) => woerter(b.name + " " + b.zweck).includes(w)))[0];
     if (t) { benutzt.add(t.i); abweichend.push({ p, b: t, diff: t.betrag - p.betrag }); continue; }
+    // Miete (C74): Teilzahlung oder geänderter Betrag – Buchung mit „Miete/Pacht“ im Text, Betrag bis ±25 %
+    if (p.p.richtung === "Zugang" && /miete|pacht/i.test(p.p.bezeichnung || "")) {
+      t = im.filter((b) => /miete|pacht/i.test(b.name + " " + b.zweck) && Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.25)
+        .sort((a, b) => tage(a.datum, p.datum) - tage(b.datum, p.datum))[0];
+      if (t) { benutzt.add(t.i); abweichend.push({ p, b: t, diff: t.betrag - p.betrag }); continue; }
+    }
     // als „fehlt“ nur, was im Zeitraum des Auszugs fällig war und mindestens 3 Tage vor dessen Ende
     const spaet = new Date(auszug.bis); spaet.setDate(spaet.getDate() - 3);
     if (p.datum >= auszug.von && p.datum <= spaet) fehlt.push({ p });
@@ -96,6 +102,28 @@ async function registerAbgleich(auszug, ungeplant, d = S.daten) {
   }
   return treffer;
 }
+/* C74: Mieteingang gegen Soll (inkl. Staffel). Nur Abweichungen werden gemerkt (auf diesem Gerät) und als Hinweis
+   auf die Startseite gegeben; kommt die Miete später doch, verschwindet der Hinweis beim nächsten Abgleich. */
+const istMiete = (p) => p.richtung === "Zugang" && /miete|pacht/i.test(p.bezeichnung || "");
+function mietPruefung(e) {
+  const m = LS.get("mietPruefung", {}) || {};
+  const schl = (x) => `${x.p.p.id || x.p.p.bezeichnung}@${x.p.datum.getFullYear()}-${String(x.p.datum.getMonth() + 1).padStart(2, "0")}`;
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  for (const x of e.passt) if (istMiete(x.p.p)) delete m[schl(x)];
+  for (const x of e.abweichend) if (istMiete(x.p.p)) {
+    if (x.diff >= -0.005) delete m[schl(x)];
+    else m[schl(x)] = { titel: x.p.p.bezeichnung, datum: iso(x.p.datum), soll: x.p.betrag, ist: x.b.betrag };
+  }
+  for (const x of e.fehlt) if (istMiete(x.p.p)) m[schl(x)] = { titel: x.p.p.bezeichnung, datum: iso(x.p.datum), soll: x.p.betrag, ist: null };
+  // ältere als 3 Monate verwerfen
+  const grenze = new Date(); grenze.setMonth(grenze.getMonth() - 3);
+  for (const [k, v] of Object.entries(m)) if (v.datum < iso(grenze)) delete m[k];
+  LS.set("mietPruefung", m);
+  if (typeof VERBUND !== "undefined") VERBUND.bald();
+  return m;
+}
+const mietHinweise = () => Object.entries(LS.get("mietPruefung", {}) || {}).map(([id, v]) => ({ id, ...v,
+  text: `Miete prüfen: ${v.titel} ${new Date(v.datum).toLocaleDateString("de-DE", { month: "long", year: "numeric" })} – ${v.ist == null ? "nicht eingegangen" : `${eur(v.soll - v.ist)} zu wenig`}` }));
 function kontoauszugWaehlen(konto) {
   const inp = document.createElement("input");
   inp.type = "file"; inp.accept = ".csv,text/csv,text/plain";
@@ -133,6 +161,7 @@ function kontoauszugZeigen(konto, auszug, dateiname) {
   const dlg = blattOeffnen(html);
   const k = $("#ab-stand", dlg);
   if (k) k.addEventListener("click", () => { dlg.close(); kontostandEintragen(konto, Number(auszug.saldo).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })); });
+  try { e.miete = mietPruefung(e); } catch (err) { console.warn("Mietprüfung", err); }
   e.register = registerAbgleich(auszug, e.ungeplant).catch(() => []).then((t) => {
     const ort = $("#ab-reg", dlg); if (!ort) return t;
     ort.innerHTML = t.length ? `<details class="abgleich-block" open><summary><b>Im Excel-Register vorerfasst</b><span class="neben">${t.length}</span></summary><ul class="liste">${t.map((x, n) => `<li><div class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub"><span>${esc(x.imm.name)} · Register ${esc(x.datum)} · gebucht ${tag(x.b.datum)}</span></span></span><b class="num">${eur(x.b.betrag)}</b></div><div class="ab-reg-knopf"><button type="button" class="knopf" data-rg-ok="${n}">Zahlung passt</button></div></li>`).join("")}</ul>

@@ -37,7 +37,15 @@ function intervall(p) { return p.rhythmus === "jährlich" ? Math.max(1, p.interv
 function monatswert(p, d = S.daten) {
   if (p.richtung === "Übertrag") return uebertragBetrag(p, d);
   if (p.rhythmus === "einmalig") return 0;
-  return p.rhythmus === "jährlich" ? p.betrag / 12 / intervall(p) : p.betrag;
+  return p.rhythmus === "jährlich" ? p.betrag / 12 / intervall(p) : staffelBetrag(p, heute());
+}
+// Staffel (C74): p.staffel = [{ ab: "JJJJ-MM-TT", betrag }] – ab diesem Tag gilt der neue Betrag; davor p.betrag. Optional.
+function staffelBetrag(p, datum) {
+  if (!Array.isArray(p.staffel) || !p.staffel.length || p.rhythmus !== "monatlich" || p.richtung === "Übertrag") return p.betrag;
+  const iso = `${datum.getFullYear()}-${String(datum.getMonth() + 1).padStart(2, "0")}-${String(datum.getDate()).padStart(2, "0")}`;
+  let b = p.betrag;
+  for (const s of [...p.staffel].sort((x, y) => String(x.ab).localeCompare(String(y.ab)))) if (s.ab <= iso && Number.isFinite(s.betrag)) b = s.betrag;
+  return b;
 }
 // Einmalzahlung (C42): fester Tag im Format JJJJ-MM-TT
 const einmalDatum = (p) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(p.datum || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
@@ -89,8 +97,9 @@ function buchungen(jahr, d = S.daten) {
       for (let m = 1; m <= 12; m++) termine.push(new Date(jahr, m - 1, Math.min(p.tag || 1, tageImMonat(jahr, m))));
     }
     for (const t of termine) {
-      if (p.richtung === "Zugang") add(t, p, p.konto, wert);
-      else if (p.richtung === "Abgang") add(t, p, p.konto, -wert);
+      const w = p.staffel ? staffelBetrag(p, t) : wert;
+      if (p.richtung === "Zugang") add(t, p, p.konto, w);
+      else if (p.richtung === "Abgang") add(t, p, p.konto, -w);
       else if (p.richtung === "Übertrag") { add(t, p, p.konto, -wert); add(t, p, p.zielkonto, wert); }
     }
   }

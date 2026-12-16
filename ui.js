@@ -760,6 +760,7 @@ function formular(p) {
         ${jr ? `<div class="feld"><label for="f-iv">Wiederholung</label><select id="f-iv" name="intervall">${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${intervall(v) === i ? "selected" : ""}>${i === 1 ? "jedes Jahr" : `alle ${i} Jahre`}</option>`).join("")}</select></div>
           ${intervall(v) > 1 ? `<div class="feld"><label for="f-bj">Nächstes Mal im Jahr</label><input id="f-bj" name="bezugsjahr" inputmode="numeric" value="${v.bezugsjahr || new Date().getFullYear()}"></div>` : ""}` : ""}
       </div>
+      ${v.rhythmus === "monatlich" && !ub ? `<div class="feldgruppe"><div class="feld block"><label for="f-staffel">Staffel (optional) – je Zeile: ab Datum und neuer Betrag</label><textarea id="f-staffel" name="staffeltext" rows="2" placeholder="01.01.2028 860,00">${esc((v.staffel || []).map((s) => `${s.ab.slice(8, 10)}.${s.ab.slice(5, 7)}.${s.ab.slice(0, 4)} ${zahlFeld(s.betrag)}`).join("\n"))}</textarea></div></div>` : ""}
       <p class="vorschau num" id="vorschau"></p>
       <div class="gruppen-titel">Zuordnung</div>
       <div class="feldgruppe">
@@ -805,6 +806,7 @@ function formular(p) {
       e.preventDefault(); lesen();
       if (!v.bezeichnung.trim()) { $("#f-bez").focus(); status("Bitte eine Bezeichnung eingeben", true); return; }
       if (Number.isNaN(v.betrag)) { $("#f-betrag").focus(); status("Betrag ungültig", true); return; }
+      if (v.staffel === null) { $("#f-staffel")?.focus(); status("Staffel: je Zeile Datum und Betrag, z. B. 01.01.2028 860,00", true); return; }
       if (v.richtung === "Übertrag" && !v.zielkonto) { status("Bitte ein Zielkonto wählen", true); return; }
       $("#dlg").close();
       await aendern((x) => {
@@ -826,6 +828,7 @@ function formular(p) {
     for (const [k, val] of new FormData(f).entries()) {
       if (val === "__neu") continue;
       if (k === "betrag") { if (!ohneBetrag) v.betrag = zahl(val); }
+      else if (k === "staffeltext") v.staffel = staffelLesen(val);
       else if (["tag", "monat", "intervall", "bezugsjahr"].includes(k)) v[k] = Number(val) || undefined;
       else v[k] = val;
     }
@@ -845,12 +848,26 @@ function formular(p) {
       return;
     }
     el.textContent = v.rhythmus === "jährlich" ? `entspricht ${eur(mw)} pro Monat` : `entspricht ${eur(mw * 12)} pro Jahr`;
+    if (v.staffel === null) el.textContent += " · Staffel noch unvollständig";
+    else if (v.staffel?.length) el.textContent += ` · Staffel: ${v.staffel.map((s) => `ab ${s.ab.slice(8, 10)}.${s.ab.slice(5, 7)}.${s.ab.slice(0, 4)} ${eur(s.betrag)}`).join(", ")}`;
   };
   zeichne();
   if (neu) setTimeout(() => $("#f-bez")?.focus(), 80);
 }
 // eine Kopie nur mit den Feldern, die zur gewählten Art gehören (wie Version 2.6)
-const POSTEN_FELDER = ["id", "richtung", "bezeichnung", "art", "rhythmus", "tag", "betrag", "fixVariabel", "kostenSparen", "konto", "verursacher", "notiz", "monat", "intervall", "bezugsjahr", "zielkonto", "betragAuto", "verknuepft", "datum", "_neu"];
+const POSTEN_FELDER = ["id", "richtung", "bezeichnung", "art", "rhythmus", "tag", "betrag", "fixVariabel", "kostenSparen", "konto", "verursacher", "notiz", "monat", "intervall", "bezugsjahr", "zielkonto", "betragAuto", "verknuepft", "datum", "staffel", "_neu"];
+// Staffel aus dem Textfeld: „01.01.2028 860,00“ je Zeile; leer = keine; null = Eingabe fehlerhaft
+function staffelLesen(text) {
+  const zeilen = String(text || "").split(/\n/).map((z) => z.trim()).filter(Boolean);
+  const out = [];
+  for (const z of zeilen) {
+    const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})\s*[:;]?\s+(.+)$/.exec(z);
+    const b = m ? zahl(m[4].replace(/€/g, "").trim()) : NaN;
+    if (!m || !Number.isFinite(b)) return null;
+    out.push({ ab: `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`, betrag: Math.round(b * 100) / 100 });
+  }
+  return out.sort((a, b) => a.ab.localeCompare(b.ab));
+}
 function bereinigen(v) {
   // Felder, die diese Version nicht kennt (neuere App), bleiben unverändert erhalten
   const fremd = Object.fromEntries(Object.entries(v).filter(([k]) => !POSTEN_FELDER.includes(k)));
@@ -862,6 +879,7 @@ function bereinigen(v) {
   if (v.richtung === "Übertrag") { p.zielkonto = v.zielkonto; p.betragAuto = v.rhythmus === "einmalig" ? false : !!v.betragAuto; p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.richtung === "Zugang") { p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.verknuepft) p.verknuepft = v.verknuepft;
+  if (v.rhythmus === "monatlich" && v.richtung !== "Übertrag" && Array.isArray(v.staffel) && v.staffel.length) p.staffel = v.staffel; else delete p.staffel;
   return p;
 }
 

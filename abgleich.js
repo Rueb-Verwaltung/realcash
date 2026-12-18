@@ -54,23 +54,32 @@ function abgleichen(auszug, konto, d = S.daten) {
   const frei = auszug.buchungen.map((b, i) => ({ ...b, i })), benutzt = new Set();
   const tage = (a, b) => Math.abs(a - b) / 864e5;
   const passt = [], abweichend = [], fehlt = [];
+  const imFenster = (p) => frei.filter((b) => !benutzt.has(b.i) && tage(b.datum, p.datum) <= 6 && Math.sign(b.betrag) === Math.sign(p.betrag));
+  // 1. Durchgang: genaue Beträge für alle Posten zuerst, damit eine abweichende Zahlung nicht den falschen Posten belegt (C81)
+  const offen = [];
   for (const p of plan) {
-    const im = frei.filter((b) => !benutzt.has(b.i) && tage(b.datum, p.datum) <= 6 && Math.sign(b.betrag) === Math.sign(p.betrag));
-    let t = im.filter((b) => Math.abs(b.betrag - p.betrag) < 0.015).sort((a, b) => tage(a.datum, p.datum) - tage(b.datum, p.datum))[0];
-    if (t) { benutzt.add(t.i); passt.push({ p, b: t }); continue; }
+    const t = imFenster(p).filter((b) => Math.abs(b.betrag - p.betrag) < 0.015).sort((a, b) => tage(a.datum, p.datum) - tage(b.datum, p.datum))[0];
+    if (t) { benutzt.add(t.i); passt.push({ p, b: t }); } else offen.push(p);
+  }
+  // 2. Durchgang: Abweichungen
+  for (const p of offen) {
+    const im = imFenster(p);
     const name = woerter(p.p.bezeichnung);
-    t = im.filter((b) => Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.1 && name.some((w) => woerter(b.name + " " + b.zweck).includes(w)))[0];
+    let t = im.filter((b) => Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.1 && name.some((w) => woerter(b.name + " " + b.zweck).includes(w)))[0];
     if (t) { benutzt.add(t.i); abweichend.push({ p, b: t, diff: t.betrag - p.betrag }); continue; }
-    // Miete (C74): Teilzahlung oder geänderter Betrag – Buchung mit „Miete/Pacht“ im Text, Betrag bis ±25 %
+    // Miete (C74): Teilzahlung oder geänderter Betrag, Betrag bis ±25 %, nächster Betrag zuerst.
+    // C81: auch Zahlungen des Jobcenters (Bundesagentur für Arbeit, Kosten der Unterkunft) zählen als Mieteingang
     if (p.p.richtung === "Zugang" && /miete|pacht/i.test(p.p.bezeichnung || "")) {
-      t = im.filter((b) => /miete|pacht/i.test(b.name + " " + b.zweck) && Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.25)
-        .sort((a, b) => tage(a.datum, p.datum) - tage(b.datum, p.datum))[0];
+      t = im.filter((b) => MIET_ZAHLER.test(b.name + " " + b.zweck) && Math.abs(b.betrag - p.betrag) <= Math.abs(p.betrag) * 0.25)
+        .sort((a, b) => Math.abs(a.betrag - p.betrag) - Math.abs(b.betrag - p.betrag) || tage(a.datum, p.datum) - tage(b.datum, p.datum))[0];
       if (t) { benutzt.add(t.i); abweichend.push({ p, b: t, diff: t.betrag - p.betrag }); continue; }
     }
     // als „fehlt“ nur, was im Zeitraum des Auszugs fällig war und mindestens 3 Tage vor dessen Ende
     const spaet = new Date(auszug.bis); spaet.setDate(spaet.getDate() - 3);
     if (p.datum >= auszug.von && p.datum <= spaet) fehlt.push({ p });
   }
+  plan.forEach((p, i) => (p._i = i));
+  for (const l of [passt, abweichend, fehlt]) l.sort((a, b) => a.p._i - b.p._i);
   const ungeplant = frei.filter((b) => !benutzt.has(b.i)).sort((a, b) => Math.abs(b.betrag) - Math.abs(a.betrag));
   return { plan, passt, abweichend, fehlt, ungeplant };
 }
@@ -102,6 +111,8 @@ async function registerAbgleich(auszug, ungeplant, d = S.daten) {
   }
   return treffer;
 }
+// Buchungstexte, die als Mieteingang gelten (C74, C81: Jobcenter zahlt direkt an den Vermieter)
+const MIET_ZAHLER = /miete|pacht|jobcenter|bundesagentur|agentur f(?:ue|ü)r arbeit|\bkdu\b|unterkunft/i;
 /* C74: Mieteingang gegen Soll (inkl. Staffel). Nur Abweichungen werden gemerkt (auf diesem Gerät) und als Hinweis
    auf die Startseite gegeben; kommt die Miete später doch, verschwindet der Hinweis beim nächsten Abgleich. */
 const istMiete = (p) => p.richtung === "Zugang" && /miete|pacht/i.test(p.bezeichnung || "");

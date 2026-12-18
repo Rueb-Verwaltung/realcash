@@ -219,7 +219,9 @@ function viewHeute() {
     <p class="leise" style="margin:0">Tragt eure regelmäßigen Einnahmen und Ausgaben als Posten ein: Gehalt, Miete, Versicherungen, auch jährliche Zahlungen. Dann zeigt diese Seite, wie viel heute mindestens auf dem Konto sein muss.</p>
     <button class="knopf primaer" data-neu-posten>Ersten Posten anlegen</button>
   </section>` };
+  if (typeof PV !== "undefined") PV.laden();
   return { plus: "Neuen Posten anlegen", html: `
+  ${typeof PV !== "undefined" ? PV.karte(d) : ""}
   ${pegelKarte}
   <section class="karte">
     <div class="karte-kopf"><h2>Real Cash</h2><span class="status-text ${ampel[0]}">${ampel[1]}</span></div>
@@ -990,6 +992,7 @@ function klick(main, sel, fn) { $$(sel, main).forEach((el) => el.addEventListene
 function bindeInhalt(main, b) {
   klick(main, "[data-edit]", (el) => { const p = S.daten.posten.find((q) => q.id === el.dataset.edit); if (p) formular(p); });
   klick(main, "[data-neu-posten]", () => formular(null));
+  klick(main, "[data-pv]", (el) => PV.oeffnen(el.dataset.pv));
   klick(main, "[data-alle-next]", () => { S.alleNext = true; render(true); });
   klick(main, "[data-ausblenden]", async (el) => {
     const id = el.dataset.ausblenden, key = el.dataset.schluessel;

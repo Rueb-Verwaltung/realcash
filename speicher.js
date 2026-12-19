@@ -191,6 +191,7 @@ const SPEICHER = {
     if (S.zuNeu) throw new Error("Deine Daten wurden mit einer neueren App-Version gespeichert. Bitte die App neu laden (Seite aktualisieren), dann klappt das Speichern wieder.");
     const tok = await AUTH.token();
     if (!tok) throw new NichtAngemeldet();
+    if (S.geladen) { let alt = null; try { alt = JSON.parse(S.geladen); } catch {} DATENWAECHTER.schuetzen(alt, neu, "Real Cash"); }
     await this.sichern(tok);
     const h = { Authorization: "Bearer " + tok, "Content-Type": "application/json" };
     if (nurWennUnveraendert && S.etag) h["If-Match"] = S.etag;

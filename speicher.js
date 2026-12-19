@@ -88,7 +88,7 @@ const AUTH = {
     if (t.access && Date.now() < t.ablauf) return t.access;
     if (!t.refresh) return null;
     try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
-    catch { LS.del("token"); return null; }
+    catch (e) { if (NACHHOLEN.istNetzfehler(e)) throw e; LS.del("token"); return null; }  // ohne Netz angemeldet bleiben
   },
   abmelden() { LS.del("token"); LS.del("cache"); LS.del("konto"); location.hash = "#uebersicht"; location.reload(); },
 };
@@ -142,6 +142,11 @@ const SPEICHER = {
     S.etag = m.eTag;
     S.geladenUm = Date.now();
     LS.set("cache", { daten: S.daten, zeit: Date.now() });
+    // Offline-Eingaben dieses Geräts nachtragen; klappt das nicht, bleibt der Offline-Stand sichtbar
+    if (OFFLINE.offen() && !OFFLINE.laeuft) {
+      await OFFLINE.nachholen();
+      if (OFFLINE.offen()) S.daten = normalisieren(OFFLINE.offen().lokal);
+    }
   },
   async suchen(tok) {
     // Die OneDrive-Suche liefert den Ordnerpfad oft nicht mit – dann für jeden Treffer einzeln nachfragen.
@@ -200,10 +205,54 @@ const SPEICHER = {
   },
 };
 
+// Offline-Eingaben (siehe nachholen.js): ohne Netz auf dem Gerät merken, beim nächsten Online-Gang nachtragen
+const OFFLINE = NACHHOLEN.neu({
+  schluessel: "rc.offline",
+  async lesen() { await SPEICHER.laden(); return { daten: S.daten, etag: S.etag }; },
+  async schreiben(daten) { await SPEICHER.schreiben(normalisieren(daten)); },
+  istKonflikt: (e) => e instanceof Konflikt,
+  async sichern(fern) {
+    const tok = await AUTH.token();
+    const zeit = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const pfad = [...dateipfad().split("/").slice(0, -1), `realcash-daten-vor-nachtrag-${zeit}.json`].map(encodeURIComponent).join("/");
+    const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}:/content`, {
+      method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify(fern, null, 1),
+    });
+    if (!res.ok) throw new Error("Sicherung vor dem Nachtragen fehlgeschlagen (" + res.status + ")");
+  },
+  nachher(daten, info) {
+    S.daten = normalisieren(daten);
+    if (typeof render === "function") render();
+    if (typeof standAktuell === "function") standAktuell();
+    status(`${info.anzahl} Offline-Eingabe${info.anzahl === 1 ? "" : "n"} nachgetragen` + (info.konflikte.length ? ` · ${info.konflikte.length} Kollision${info.konflikte.length === 1 ? "" : "en"} – bitte ansehen` : ""), !!info.konflikte.length);
+  },
+  fehler() { const p = OFFLINE.offen(); if (p) { S.daten = normalisieren(p.lokal); if (typeof render === "function") render(); } },
+  aendern: (m) => aendern(m),
+});
+
+function offlineAendern(mutator) {
+  const basis = S.daten;
+  const kopie = structuredClone(OFFLINE.ausgang(S.daten));
+  mutator(kopie);
+  const neu = normalisieren(kopie);
+  if (!OFFLINE.merken(basis, neu)) { fehler(new Error("Nicht gespeichert: Der Speicher dieses Geräts ist voll. Bitte mit Netz erneut versuchen.")); return false; }
+  S.daten = neu;
+  render();
+  const n = OFFLINE.anzahl();
+  standZeigen(`Offline · ${n} Eingabe${n === 1 ? "" : "n"} warte${n === 1 ? "t" : "n"}`);
+  status("Ohne Netz gespeichert – wird beim nächsten Online-Gang eingetragen");
+  return true;
+}
+
 // Änderung anwenden und speichern. Hat das andere Handy inzwischen gespeichert,
 // wird der neue Stand geladen und die Änderung darauf erneut angewendet.
+// Ohne Netz: Änderung auf dem Gerät merken und später nachtragen (nachholen.js).
 async function aendern(mutator, meldung = "Gespeichert") {
   status("Speichern …");
+  if (!DEMO && OFFLINE.offen()) {
+    await OFFLINE.nachholen();                         // erst ältere Offline-Eingaben nachtragen
+    if (OFFLINE.offen()) return offlineAendern(mutator);
+  }
   for (let versuch = 0; versuch < 3; versuch++) {
     const kopie = structuredClone(S.daten);
     mutator(kopie);
@@ -213,7 +262,12 @@ async function aendern(mutator, meldung = "Gespeichert") {
       render();
       return true;
     } catch (e) {
-      if (e instanceof Konflikt) { await SPEICHER.laden(); continue; }
+      if (!DEMO && NACHHOLEN.istNetzfehler(e)) return offlineAendern(mutator);
+      if (e instanceof Konflikt) {
+        try { await SPEICHER.laden(); }
+        catch (e2) { if (!DEMO && NACHHOLEN.istNetzfehler(e2)) return offlineAendern(mutator); fehler(e2); return false; }
+        continue;
+      }
       fehler(e);
       return false;
     }

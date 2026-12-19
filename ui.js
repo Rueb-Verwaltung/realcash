@@ -89,6 +89,8 @@ function fehler(e) {
 function standZeigen(t) { $("#stand").textContent = t; }
 function standAktuell() {
   if (DEMO) { standZeigen("Demo · Beispieldaten"); return; }
+  const n = OFFLINE.anzahl();
+  if (n) { standZeigen(`Offline · ${n} Eingabe${n === 1 ? "" : "n"} warte${n === 1 ? "t" : "n"}`); return; }
   const z = new Date(S.geladenUm || Date.now());
   standZeigen(`Stand ${z.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`);
 }
@@ -1137,7 +1139,10 @@ async function start() {
   try {
     if (!DEMO) await AUTH.rueckkehr();
     const cache = !DEMO && LS.get("cache", null);
-    if (cache && !S.daten && LS.get("token", null)) { S.daten = normalisieren(cache.daten); render(); }
+    if (!DEMO) OFFLINE.beobachten();
+    const offen = !DEMO && OFFLINE.offen();
+    if (offen && LS.get("token", null)) { S.daten = normalisieren(offen.lokal); render(); }   // eigene Offline-Eingaben zeigen
+    else if (cache && !S.daten && LS.get("token", null)) { S.daten = normalisieren(cache.daten); render(); }
     await SPEICHER.laden();
     S.geladenUm = Date.now();
     render();
@@ -1149,7 +1154,11 @@ async function start() {
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
     else if (e instanceof KeineDatei) zeigeKeineDatei();
-    else if (S.daten) { standZeigen("Offline · letzter Stand"); status("Offline: letzter Stand wird angezeigt", true); }
+    else if (S.daten) {
+      const n = OFFLINE.anzahl();
+      standZeigen(n ? `Offline · ${n} Eingabe${n === 1 ? "" : "n"} warte${n === 1 ? "t" : "n"}` : "Offline · letzter Stand");
+      status("Offline: Sie können weiter eintragen – alles wird beim nächsten Online-Gang nachgetragen", true);
+    }
     else zeigeLogin("Fehler: " + (e.message || e));
   }
 }

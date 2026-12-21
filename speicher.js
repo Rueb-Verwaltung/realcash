@@ -93,6 +93,9 @@ const AUTH = {
   abmelden() { LS.del("token"); LS.del("cache"); LS.del("konto"); location.hash = "#uebersicht"; location.reload(); },
 };
 
+// Robuste Anmeldung für alle Module (anmeldung-teilen.js, C136); ohne den Baustein gilt der Code oben
+window.RB_ANMELDUNG?.haerten(AUTH, "rc.", "#uebersicht");
+
 /* ---------- Speicher: OneDrive (Graph) oder Demo (lokal) ---------- */
 const op = (p) => (window.ORDNER ? ORDNER.pfad(p) : p);  // Speicherort nach Ordner-Umzug (ordner.js)
 const dateipfad = () => op(LS.get("dateipfad", CFG.dateipfad || "Real Cash App/realcash-daten.json"));

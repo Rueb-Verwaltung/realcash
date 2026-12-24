@@ -118,7 +118,7 @@ for (const id of ["dlg", "dlg2"]) {
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
 }
 // Kleine Abfragen (ersetzen prompt/confirm, Knöpfe unten)
-function eingabe(titel, { label = "", wert = "", hinweis = "", modus = "text", ok = "Übernehmen", platzhalter = "" } = {}) {
+function eingabe(titel, { label = "", wert = "", hinweis = "", modus = "text", ok = "Übernehmen", platzhalter = "", pflicht = false } = {}) {
   return new Promise((fertig) => {
     const dlg = $("#dlg2");
     blattOeffnen(blattHtml(titel, `
@@ -127,7 +127,10 @@ function eingabe(titel, { label = "", wert = "", hinweis = "", modus = "text", o
       ${hinweis ? `<p class="vorschau">${hinweis}</p>` : ""}`,
       `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer">${esc(ok)}</button>`, "egform"), { dlg, klein: true });
     let wertRaus = null;
-    $("#egform").addEventListener("submit", (e) => { e.preventDefault(); wertRaus = $("#eg-wert").value; dlg.close(); });
+    $("#egform").addEventListener("submit", (e) => { e.preventDefault(); const roh = $("#eg-wert").value.trim();
+      if (pflicht && !roh) { $("#eg-wert").focus(); status(`Bitte ausfüllen: ${label}`, true); return; }
+      if (modus === "zahl" && roh && Number.isNaN(zahl(roh))) { $("#eg-wert").focus(); status("Bitte einen gültigen Betrag eingeben, z. B. 49,90", true); return; }
+      wertRaus = $("#eg-wert").value; dlg.close(); });
     dlg.addEventListener("close", () => fertig(wertRaus), { once: true });
     setTimeout(() => $("#eg-wert")?.focus(), 60);
   });
@@ -703,7 +706,7 @@ function planungBlatt() {
 /* ---------- Aufträge der Sprachsteuerung (sprachbefehl.js, gleicher Tab über sessionStorage) ----------
    Gespeichert wird nie direkt: Real Cash öffnet das ausgefüllte Formular, Peter bestätigt. */
 async function kontostandEintragen(konto, wert = "") {
-  const ein = await eingabe("Echter Kontostand", { label: `${kurzKonto(konto)} heute`, wert, modus: "zahl", ok: "Eintragen", platzhalter: "z. B. 7.250,00",
+  const ein = await eingabe("Echter Kontostand", { label: `${kurzKonto(konto)} heute`, wert, modus: "zahl", pflicht: true, ok: "Eintragen", platzhalter: "z. B. 7.250,00",
     hinweis: "Den Stand aus der Banking-App eintragen, nach allen heutigen Buchungen. Er wird nur mit der Marke verglichen, der Plan bleibt automatisch." });
   if (ein == null || !ein.trim()) return;
   const betrag = Math.round(zahl(ein) * 100) / 100;
@@ -788,7 +791,7 @@ function formular(p) {
       if (e.target.tagName === "SELECT" && e.target.value === "__neu") {
         const listeName = { konto: "konten", zielkonto: "konten", verursacher: "verursacher", art: "arten" }[e.target.name];
         lesen(true);
-        const name = (await eingabe("Neuer Eintrag", { label: { konten: "Konto", verursacher: "Verursacher", arten: "Zahlungsart" }[listeName] }))?.trim();
+        const name = (await eingabe("Neuer Eintrag", { label: { konten: "Konto", verursacher: "Verursacher", arten: "Zahlungsart" }[listeName], pflicht: true }))?.trim();
         if (name) { if (!listen[listeName].includes(name)) listen[listeName].push(name); v[e.target.name] = name; }
         zeichne(); return;
       }
@@ -811,7 +814,7 @@ function formular(p) {
       if (!v.bezeichnung.trim()) { $("#f-bez").focus(); status("Bitte eine Bezeichnung eingeben", true); return; }
       if (Number.isNaN(v.betrag)) { $("#f-betrag").focus(); status("Betrag ungültig", true); return; }
       if (v.staffel === null) { $("#f-staffel")?.focus(); status("Staffel: je Zeile Datum und Betrag, z. B. 01.01.2028 860,00", true); return; }
-      if (v.richtung === "Übertrag" && !v.zielkonto) { status("Bitte ein Zielkonto wählen", true); return; }
+      if (v.richtung === "Übertrag" && !v.zielkonto) { $("#f-zielkonto")?.focus(); status("Bitte ein Zielkonto wählen", true); return; }
       $("#dlg").close();
       await aendern((x) => {
         x.listen = { ...x.listen, konten: [...new Set([...x.listen.konten, ...listen.konten])], verursacher: [...new Set([...x.listen.verursacher, ...listen.verursacher])], arten: [...new Set([...x.listen.arten, ...listen.arten])] };
@@ -941,7 +944,7 @@ function vFormular(alt, typNeu) {
     for (const k of ["wert", "kaufpreis", "restschuld", "zins", "nennbetrag", "guthaben", "bausparsumme", "mindestProzent"]) {
       if (!fd.has(k)) continue;
       const roh = String(fd.get(k)).trim(), n = zahl(roh);
-      if (roh && Number.isNaN(n)) { $(`#v-${k}`).focus(); status("Zahl ungültig", true); return; }
+      if (roh && Number.isNaN(n)) { $(`#v-${k}`).focus(); status(`${$(`label[for="v-${k}"]`)?.textContent.trim() || "Feld"}: Zahl ungültig`, true); return; }
       v[k] = roh ? n : null;
     }
     for (const k of ["stichtag", "zinsbindungBis", "wertDatum", "objekt", "notiz"]) if (fd.has(k)) v[k] = String(fd.get(k));

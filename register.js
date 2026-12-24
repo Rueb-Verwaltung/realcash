@@ -281,7 +281,7 @@ function zeileErfassen(imm, tab, sp) {
       } else if (f.art === "datum") { werte[f.i] = excelSerial(roh); zeilen.push(`${f.k}: ${roh.split("-").reverse().join(".")}`); }
       else { werte[f.i] = roh; zeilen.push(`${f.k}: ${roh}`); }
     }
-    if (!zeilen.length) { status("Bitte mindestens ein Feld ausfüllen", true); return; }
+    if (!zeilen.length) { $("input, select", dlg)?.focus(); status("Bitte mindestens ein Feld ausfüllen", true); return; }
     const mark = !!$("#rf-mark", dlg)?.checked;
     await new Promise((weiter) => { dlg.addEventListener("close", weiter, { once: true }); dlg.close(); });
     if (!(await frage("In Excel eintragen?", zeilen.join(" · ") + (mark ? " · markiert als vorerfasst" : ""), { ja: "Eintragen" }))) return;

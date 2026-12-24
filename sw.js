@@ -1,6 +1,6 @@
 // Einfacher Service Worker: App-Dateien immer zuerst frisch aus dem Netz, nur offline aus dem Cache.
 // Finanzdaten (OneDrive) und Anmeldung werden NIE zwischengespeichert.
-const CACHE = "realcash-v65";
+const CACHE = "realcash-v66";
 const DATEIEN = ["./", "index.html", "app.css", "kern.js", "nachholen.js", "speicher.js", "export.js", "selbstauskunft.js", "verbund.js", "register.js", "abgleich.js", "fints.js", "vorschlaege.js", "ui.js", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/logo.png"];
 
 self.addEventListener("install", (e) => {

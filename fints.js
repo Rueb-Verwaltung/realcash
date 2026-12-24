@@ -63,7 +63,7 @@ function geheimAbfragen(titel, { label, hinweis = "", ok = "Weiter" }) {
       ${hinweis ? `<p class="vorschau">${hinweis}</p>` : ""}`,
       `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer">${esc(ok)}</button>`, "fgform"), { dlg, klein: true });
     let raus = null;
-    $("#fgform").addEventListener("submit", (e) => { e.preventDefault(); raus = $("#fg-geheim").value; dlg.close(); });
+    $("#fgform").addEventListener("submit", (e) => { e.preventDefault(); if (!$("#fg-geheim").value) { $("#fg-geheim").focus(); status(`Bitte ausfüllen: ${label}`, true); return; } raus = $("#fg-geheim").value; dlg.close(); });
     dlg.addEventListener("close", () => { const w = raus; raus = null; fertig(w); }, { once: true });
     setTimeout(() => $("#fg-geheim")?.focus(), 60);
   });
@@ -125,9 +125,9 @@ function zugangFormular() {
     $("#fzform").addEventListener("submit", (e) => {
       e.preventDefault();
       const f = new FormData(e.target), w = (k) => String(f.get(k) || "").trim();
-      if (!/^\d{8}$/.test(w("blz"))) { status("Bankleitzahl: 8 Ziffern", true); return; }
-      if (!/^https:\/\//.test(w("url"))) { status("FinTS-Adresse muss mit https:// beginnen", true); return; }
-      if (!w("login")) { status("Login fehlt", true); return; }
+      if (!/^\d{8}$/.test(w("blz"))) { $("#fz-blz").focus(); status("Bankleitzahl: 8 Ziffern", true); return; }
+      if (!/^https:\/\//.test(w("url"))) { $("#fz-url").focus(); status("FinTS-Adresse muss mit https:// beginnen", true); return; }
+      if (!w("login")) { e.target.login.focus(); status("Bitte den Login eintragen.", true); return; }
       raus = { bank: w("bank"), name: FINTS_BANKEN[w("bank")].name, blz: w("blz"), url: w("url"), login: w("login") };
       dlg.close();
     });
@@ -318,7 +318,7 @@ function fintsVerwalten() {
   const sichern = () => {
     const f = new FormData($("#fvform")), x = fintsLesen();
     x.bruecke = String(f.get("bruecke") || "").trim(); x.produktId = String(f.get("produktId") || "").trim(); x.taeglich = f.get("taeglich") === "on";
-    if (x.bruecke && !/^https:\/\//.test(x.bruecke)) { status("Brücke muss mit https:// beginnen", true); return false; }
+    if (x.bruecke && !/^https:\/\//.test(x.bruecke)) { $("#fvform").bruecke.focus(); status("Brücke muss mit https:// beginnen", true); return false; }
     fintsSchreiben(x); return true;
   };
   $("#fvform").addEventListener("submit", (e) => { e.preventDefault(); if (sichern()) { status("Gesichert"); dlg.close(); } });

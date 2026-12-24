@@ -153,6 +153,8 @@ function saFormular() {
   const f = $("#saform");
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const falsch = [...f.elements].find((x) => x.inputMode === "decimal" && x.value.trim() && Number.isNaN(zahl(x.value)));   // sonst ginge die Eingabe still verloren
+    if (falsch) { falsch.focus(); status(`${falsch.labels?.[0]?.textContent.trim() || "Betrag"}: Zahl ungültig`, true); return; }
     const neu = saDaten(d);
     const fd = new FormData(f);
     const zahlOder = (s) => { const x = zahl(s); return String(s || "").trim() && !Number.isNaN(x) ? x : null; };

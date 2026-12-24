@@ -37,7 +37,7 @@ const VERBUND = {
       if (pg) kennzahlen = { konto: kurzKonto(konto), marke: Math.round(pg.marke), stand: Math.round(pg.stand), abstand: Math.round(pg.abstand), einmal: Math.round(pg.einmal || 0),
         ist: ist ? { betrag: ist.betrag, datum: ist.datum } : undefined };
     } catch (err) { kennzahlen = undefined; }
-    // Mindestbestand und Kontostand laut Plan je Tag für den Hauptkalender (C192, zusätzliches Feld)
+    // Mindestbestand und Kontostand laut Plan je Tag für den Hauptkalender (C193, zusätzliches Feld)
     let kontoTage;
     try { kontoTage = this.tageswerte(d); } catch (err) { console.warn("Tageswerte", err); }
     return { format: "rueb-cockpit", version: 1, modul: "realcash", name: "Real Cash", link: "https://rueb-verwaltung.github.io/realcash/",

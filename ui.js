@@ -48,6 +48,7 @@ function render(nurInhalt = false) {
   if (!S.daten) return;
   const b = aktuellerBereich();
   $(".nav").hidden = false;
+  $("#inhalt").dataset.wischEigen = b === BEREICHE[0][0] ? "links" : "beide";   // erster Bereich: nach rechts zur Startseite (wischen.js)
   $$(".nav a").forEach((a) => (a.dataset.b === b ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   $("#titel").textContent = BEREICHE.find(([x]) => x === b)[1];
   const out = VIEWS[b]();

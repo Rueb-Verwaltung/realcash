@@ -43,20 +43,21 @@ const VERBUND = {
     return { format: "rueb-cockpit", version: 1, modul: "realcash", name: "Real Cash", link: "https://rueb-verwaltung.github.io/realcash/",
       stand: new Date().toISOString(), tage: this.tage, eintraege: e, kennzahlen, kontoTage };
   },
-  // Hauptkonto ab heute: werte[n] = [mindestens, Kontostand laut Plan] am Tag „ab“ + n, ganze Euro
+  // Hauptkonto ab heute: werte[n] = [mindestens, Kontostand laut Plan, davon Monatsausgaben,
+  // davon Jahresausgaben] am Tag „ab“ + n, ganze Euro (Anteile seit C199, gerechnet wie im Real-Cash-Kalender)
   tageswerte(d = S.daten) {
     const konto = hauptkonto(d), h = heute(), werte = [];
     if (!konto) return undefined;
     for (let n = 0; n <= this.kontoTage; n++) {
       const pg = pegel(konto, new Date(h.getFullYear(), h.getMonth(), h.getDate() + n), d);
       if (!pg) break;
-      werte.push([Math.round(pg.marke), Math.round(pg.stand)]);
+      werte.push([pg.marke, pg.stand, pg.minimum, Math.max(0, pg.marke - pg.einmal - pg.minimum)].map(Math.round));
     }
     return werte.length ? { konto: kurzKonto(konto), ab: this.iso(h), werte } : undefined;
   },
   async cockpitSchreiben() {
     await this.put(this.cockpitPfad, JSON.stringify(this.cockpit(), null, 1), "application/json");
-    LS.set("verbundTag", this.iso(heute()) + "|2");
+    LS.set("verbundTag", this.iso(heute()) + "|3");
   },
   async excelSchreiben() {
     const monat = this.iso(heute()).slice(0, 7);
@@ -69,7 +70,7 @@ const VERBUND = {
   // Beim Start: Cockpit einmal am Tag, Excel einmal im Monat. Fehler stören die App nicht.
   async start() {
     if (DEMO || !S.daten) return;
-    try { if (LS.get("verbundTag", "") !== this.iso(heute()) + "|2") await this.cockpitSchreiben(); } catch (e) { console.warn("Cockpit", e); }
+    try { if (LS.get("verbundTag", "") !== this.iso(heute()) + "|3") await this.cockpitSchreiben(); } catch (e) { console.warn("Cockpit", e); }
     try { await this.excelSchreiben(); } catch (e) { console.warn("Excel-Export", e); }
   },
   // Nach dem Speichern: Cockpit kurz danach neu schreiben

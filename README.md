@@ -42,6 +42,7 @@ Ohne eingetragene `clientId` in `config.js` läuft die App im Demo-Modus mit Bei
 ## Verbund (ab 3.4, Datei `verbund.js`)
 
 - **Tagesansicht:** täglich und nach jedem Speichern schreibt Real Cash `Rüb Cockpit/realcash.json` (jährliche Zahlungen der nächsten 14 Tage, wichtige Hinweise) für die Rüb-Startseite.
+- **Hauptkalender (C192):** dieselbe Datei enthält `kontoTage` – je Tag ab heute (400 Tage) Mindestbestand und Kontostand laut Plan des Hauptkontos in ganzen Euro. Der Kalender zeigt sie nur an.
 - **Excel für die Sicherung:** einmal im Monat `Export/Real Cash aktuell.xlsx` neben der Datendatei. Power Automate archiviert sie monatlich.
 - Ohne `verbund.js` läuft Real Cash unverändert, das Modul bleibt also trennbar.
 

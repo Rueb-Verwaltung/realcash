@@ -122,6 +122,7 @@ main.rein-rechts { animation: rein-r .2s cubic-bezier(.2, .7, .2, 1); }
 .rc-kachel b { display: block; font-size: 17px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
 .rc-kachel.rc { background: var(--wasser); }
 .rc-kachel.rc span { color: var(--text); }
+@media (max-width: 350px) { .rc-kachel span { font-size: 12px; } }
 .anteil { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 10px; background: var(--flaeche-2); gap: 2px; }
 .anteil span { display: block; min-width: 0; }
 .status-text { font-size: 13px; font-weight: 500; }

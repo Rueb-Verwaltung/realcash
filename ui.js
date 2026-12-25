@@ -141,7 +141,7 @@ function frage(titel, text, { ja = "Ja", gefahr = false } = {}) {
     const dlg = $("#dlg2");
     let antwort = false;
     blattOeffnen(blattHtml(titel, `<p style="margin:4px 4px 8px;color:var(--text-2)">${esc(text)}</p>`,
-      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" ${gefahr ? 'style="background:var(--marke);color:#fff"' : ""}>${esc(ja)}</button>`, "frform"), { dlg, klein: true });
+      `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer" ${gefahr ? 'style="background:var(--marke);color:var(--auf-akzent)"' : ""}>${esc(ja)}</button>`, "frform"), { dlg, klein: true });
     $("#frform").addEventListener("submit", (e) => { e.preventDefault(); antwort = true; dlg.close(); });
     dlg.addEventListener("close", () => fertig(antwort), { once: true });
   });

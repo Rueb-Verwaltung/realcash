@@ -38,7 +38,7 @@ Die Farben sind als Tokens in `app.css` unter `:root` hinterlegt.
 | `--flaeche-2` | #1F1F1F | #F6F5F2 | Felder, Kacheln |
 | `--linie` | #2E2E2E | #DCDAD5 | Trennlinien |
 | `--text` | #F2F1EE | #111111 | Text |
-| `--text-2` | #A9A7A2 | #5B5954 | Nebentext |
+| `--text-2` | #C4C2BD | #45433F | Nebentext |
 | `--akzent` | #F2F1EE | #111111 | Aktion, Wasserlinie, Fokus |
 | `--wasser` | #444240 | #D4D2CD | Wasserfüllung (Graphit) |
 | `--band` | #6B6863 | #8E8B85 | Band Monatsausgaben |
@@ -47,7 +47,7 @@ Die Farben sind als Tokens in `app.css` unter `:root` hinterlegt.
 | `--schaetz` | #F2C94C | #7A5600 | geschätzte Werte (gelb) |
 
 Geprüfte Kontraste:
-- Text und Nebentext auf allen Flächen mindestens 6:1.
+- Text und Nebentext auf allen Flächen mindestens 8:1 (Wasserfüllung: Nebentext mindestens 5:1).
 - Marke auf Wasser mindestens 3,2:1.
 
 Der Punkt „Laut Plan heute“ in der Legende hat zusätzlich einen feinen Rand, damit er nicht nur über die Füllfarbe erkennbar ist.
@@ -58,7 +58,7 @@ Die Standardansicht ist dunkel: Die App wird meist abends auf dem Sofa angesehen
 
 - **Barlow** (OFL, liegt selbst gehostet in `fonts/`) in den Schnitten 400, 500 und 600. Die Schrift hat die Anmutung von DIN-Beschilderung und passt damit zur Messlatte.
 - Zahlen werden immer mit `font-variant-numeric: tabular-nums` gesetzt.
-- Stufen: 13 / 15 / 17 / 22 / 40 px. Die große Zahl erscheint nur einmal pro Ansicht.
+- Stufen: 13 / 15 / 17 / 22 / 40 px, nur die Diagrammbeschriftung 11 px. Die große Zahl erscheint nur einmal pro Ansicht.
 
 ## Bedienung
 

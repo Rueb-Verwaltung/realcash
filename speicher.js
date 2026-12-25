@@ -112,9 +112,9 @@ async function familieDarlehenLesen() {
   const pfad = op("Rüb Cockpit/familie.json").split("/").map(encodeURIComponent).join("/");
   const meta = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}?select=id,@microsoft.graph.downloadUrl`, { headers: { Authorization: "Bearer " + tok } });
   if (!meta.ok) return null;
-  const url = (await meta.json())["@microsoft.graph.downloadUrl"];
-  if (!url) return null;
-  const j = await (await fetch(url)).json();
+  const res = await window.RB_LADEN.datei(await meta.json());
+  if (!res.ok) return null;
+  const j = await res.json();
   const l = j && j.kennzahlen && Array.isArray(j.kennzahlen.darlehen) ? j.kennzahlen.darlehen : [];
   return { stand: j.stand || "", darlehen: l.filter((x) => x && typeof x.saldo === "number") };
 }
@@ -136,7 +136,7 @@ const SPEICHER = {
     }
     if (!meta.ok) throw new Error("OneDrive nicht erreichbar (" + meta.status + ")");
     const m = await meta.json();
-    const res = await fetch(m["@microsoft.graph.downloadUrl"], { cache: "no-store" });
+    const res = await window.RB_LADEN.datei(m);
     if (!res.ok) throw new Error("Datei konnte nicht geladen werden (" + res.status + ")");
     const roh = await res.text();
     S.zuNeu = Number(JSON.parse(roh)?.schema || 1) > DATENFORMAT;

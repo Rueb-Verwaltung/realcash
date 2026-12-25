@@ -10,7 +10,7 @@ const PV = {
     PV.laedt = true;
     try {
       const meta = await REG.api(`/root:/${PV.pfad().split("/").map(encodeURIComponent).join("/")}?select=id,@microsoft.graph.downloadUrl`);
-      const j = await (await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" })).json();
+      const j = await (await window.RB_LADEN.datei(meta)).json();
       PV.liste = Array.isArray(j?.vorschlaege) ? j.vorschlaege.filter(PV.gueltig) : [];
     } catch { PV.liste = []; }
     PV.laedt = false;

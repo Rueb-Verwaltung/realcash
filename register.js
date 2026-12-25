@@ -80,7 +80,7 @@ const REG = {
     const pfad = (ordner ? ordner + "/" : "") + "register-vorschlaege.json";
     try {
       const meta = await REG.api(`/root:/${pfad.split("/").map(encodeURIComponent).join("/")}?select=id,@microsoft.graph.downloadUrl`);
-      const j = await (await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" })).json();
+      const j = await (await window.RB_LADEN.datei(meta)).json();
       return Array.isArray(j?.vorschlaege) ? j.vorschlaege.filter((v) => v.id && v.blatt) : [];
     } catch { return []; }
   },

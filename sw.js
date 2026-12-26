@@ -1,6 +1,6 @@
 // Einfacher Service Worker: App-Dateien: siehe /sw-schnell.js.
 // Finanzdaten (OneDrive) und Anmeldung werden NIE zwischengespeichert.
-const CACHE = "realcash-v78";
+const CACHE = "realcash-v79";
 importScripts("/sw-schnell.js");   // C196: sofort aus dem Speicher, Neues über ?v=
 importScripts("/laden.js?v=1");   // C208: Video und Musik aus dem OneDrive in Teilstücken, nie zwischengespeichert
 const DATEIEN = ["./", "index.html", "app.css", "kern.js", "nachholen.js", "speicher.js", "export.js", "selbstauskunft.js", "verbund.js", "register.js", "abgleich.js", "fints.js", "vorschlaege.js", "ui.js", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/logo.png"];

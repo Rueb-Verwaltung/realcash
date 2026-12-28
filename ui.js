@@ -80,7 +80,7 @@ function status(t, istFehler = false) {
   el.classList.toggle("fehler", istFehler);
   el.classList.add("an");
   clearTimeout(status.t);
-  status.t = setTimeout(() => el.classList.remove("an"), istFehler ? 6000 : 2200);
+  if (window.RB_MELDUNG) RB_MELDUNG.unten(el, t, istFehler); else status.t = setTimeout(() => el.classList.remove("an"), istFehler ? 6000 : 2200);
 }
 function fehler(e) {
   console.error(e);

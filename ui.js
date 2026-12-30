@@ -322,6 +322,7 @@ function postenZeile(p) {
   if (intervall(p) > 1) merkmale.push(`alle ${intervall(p)} J.`);
   const einmal = p.rhythmus === "einmalig", ed = einmal ? einmalDatum(p) : null, vorbei = ed && ed < heute();
   if (vorbei) merkmale.push("vorbei");
+  if (hatEnde(p)) merkmale.push(beendet(p) ? `beendet ${langDatum(vDatum(p.ende))}` : `endet ${langDatum(vDatum(p.ende))}`);
   const haupt = p.rhythmus === "jährlich" || einmal ? eur(p.betrag) : eur(mw);
   const neben = einmal ? (ed ? langDatum(ed) : "Termin offen") : p.rhythmus === "jährlich" ? `${eur(mw)} / Monat` : `${eur0(mw * 12)} / Jahr`;
   const kontoText = p.richtung === "Übertrag" ? `${kurzKonto(p.konto)} → ${kurzKonto(p.zielkonto)}` : kurzKonto(p.konto);
@@ -732,8 +733,36 @@ function auftragAusfuehren() {
     S.kalKonto = k;
     kontostandEintragen(k, zahlText(a.betrag));
   }
+  if (a.art === "vertragsende") vertragsende(a);
 }
 document.addEventListener("rb-auftrag", () => setTimeout(auftragAusfuehren, 50));
+
+/* ---------- Kündigung aus Büro › Verträge (C242) ----------
+   Auftrag { art: "vertragsende", name, anbieter, betrag, rhythmus, ende }: passenden Posten mit Enddatum öffnen.
+   Eindeutig nur, wenn genau ein Posten im Namen passt; sonst wählt der Mensch. ende "" = Kündigung zurückgenommen. */
+function vertragsPosten(a, d = S.daten) {
+  const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const allgemein = /^(vertrag|personen|person|gmbh|versicherung|versicherungen|rueb|rub|und|fur|mit|der|die|das)$/;
+  const woerter = [...new Set(norm(`${a.name} ${a.anbieter}`).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !allgemein.test(w)))];
+  const teil = { monatlich: 1, "vierteljährlich": 3, "halbjährlich": 6, "jährlich": 12 }[a.rhythmus] || 1, monat = (Number(a.betrag) || 0) / teil;
+  return d.posten.filter((p) => p.richtung === "Abgang" && p.rhythmus !== "einmalig").map((p) => {
+    const text = norm(`${p.bezeichnung} ${p.notiz}`).split(/[^a-z0-9]+/);
+    const name = woerter.filter((w) => text.includes(w)).length;
+    const gleich = monat > 0 && Math.abs(monatswert({ ...p, ende: "" }, d) - monat) < 0.01;
+    return { p, name, punkte: name * 2 + (gleich ? 1 : 0), sicher: name > 0 && gleich };
+  }).sort((x, y) => y.punkte - x.punkte || x.p.bezeichnung.localeCompare(y.p.bezeichnung, "de"));
+}
+function vertragsende(a) {
+  const alle = vertragsPosten(a), sicher = alle.filter((x) => x.sicher);
+  const auf = (p) => { formular({ ...structuredClone(p), ende: a.ende || "" }); status(a.ende ? "Enddatum eingetragen – bitte prüfen und sichern" : "Enddatum entfernt – bitte prüfen und sichern"); };
+  if (sicher.length === 1) return auf(sicher[0].p);
+  const passend = alle.filter((x) => x.name), rest = alle.filter((x) => !x.name);
+  const liste = (l) => `<ul class="liste">${l.map((x) => `<li><button type="button" class="zeile" data-ve="${esc(x.p.id)}"><span class="zeile-haupt"><span class="zeile-titel">${esc(x.p.bezeichnung)}</span></span><span class="zeile-betrag"><span class="b1 num">${eur(x.p.betrag)}</span></span></button></li>`).join("")}</ul>`;
+  const dlg = blattOeffnen(blattHtml("Welcher Posten endet?", `<p class="vorschau">Vertrag „${esc(a.name)}“${a.betrag ? `, ${eur(Number(a.betrag))} ${esc(a.rhythmus || "")}` : ""}. Der gewählte Posten öffnet sich, gespeichert wird erst mit „Sichern“.</p>
+    ${passend.length ? `<div class="gruppen-titel">Passt im Namen</div>${liste(passend)}` : ""}${rest.length ? `<div class="gruppen-titel">${passend.length ? "Weitere" : "Alle Ausgaben"}</div>${liste(rest)}` : ""}`,
+    `<button type="button" class="knopf" data-zu style="flex:1">Abbrechen</button>`, "veform"));
+  $$("[data-ve]", dlg).forEach((b) => b.addEventListener("click", () => auf(S.daten.posten.find((p) => p.id === b.dataset.ve))));
+}
 
 /* ---------- Posten bearbeiten ---------- */
 function formular(p) {
@@ -767,6 +796,7 @@ function formular(p) {
         ${em ? `<div class="feld"><label for="f-datum">Datum (leer = Termin offen)</label><input type="date" id="f-datum" name="datum" value="${esc(v.datum || "")}"></div>` : `<div class="feld"><label for="f-tag">${jr ? "Tag" : "Zahltag im Monat"}</label><select id="f-tag" name="tag">${tage.map((t) => `<option ${v.tag === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>`}
         ${jr ? `<div class="feld"><label for="f-iv">Wiederholung</label><select id="f-iv" name="intervall">${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${intervall(v) === i ? "selected" : ""}>${i === 1 ? "jedes Jahr" : `alle ${i} Jahre`}</option>`).join("")}</select></div>
           ${intervall(v) > 1 ? `<div class="feld"><label for="f-bj">Nächstes Mal im Jahr</label><input id="f-bj" name="bezugsjahr" inputmode="numeric" value="${v.bezugsjahr || new Date().getFullYear()}"></div>` : ""}` : ""}
+        ${em ? "" : `<div class="feld"><label for="f-ende">Endet am (leer = läuft weiter)</label><input type="date" id="f-ende" name="ende" value="${esc(v.ende || "")}"></div>`}
       </div>
       ${v.rhythmus === "monatlich" && !ub ? `<div class="feldgruppe"><div class="feld block"><label for="f-staffel">Staffel (optional) – je Zeile: ab Datum und neuer Betrag</label><textarea id="f-staffel" name="staffeltext" rows="2" data-kein-diktat placeholder="01.01.2028 860,00">${esc((v.staffel || []).map((s) => `${s.ab.slice(8, 10)}.${s.ab.slice(5, 7)}.${s.ab.slice(0, 4)} ${zahlFeld(s.betrag)}`).join("\n"))}</textarea></div></div>` : ""}
       <p class="vorschau num" id="vorschau"></p>
@@ -858,12 +888,18 @@ function formular(p) {
     el.textContent = v.rhythmus === "jährlich" ? `entspricht ${eur(mw)} pro Monat` : `entspricht ${eur(mw * 12)} pro Jahr`;
     if (v.staffel === null) el.textContent += " · Staffel noch unvollständig";
     else if (v.staffel?.length) el.textContent += ` · Staffel: ${v.staffel.map((s) => `ab ${s.ab.slice(8, 10)}.${s.ab.slice(5, 7)}.${s.ab.slice(0, 4)} ${eur(s.betrag)}`).join(", ")}`;
+    if (hatEnde(v)) {
+      const l = letzteZahlung(v), ende = vDatum(v.ende), danach = new Date(ende.getFullYear(), ende.getMonth(), ende.getDate() + 1);
+      const weg = monatswert({ ...v, ende: "" }, S.daten, ende);
+      el.textContent += ` · endet am ${langDatum(ende)}, ${l ? `letzte Zahlung am ${langDatum(l)}` : "keine Zahlung mehr"}`;
+      if (v.richtung !== "Übertrag" && weg > 0.005) el.textContent += `. Real Cash ab ${langDatum(danach)}: ${v.richtung === "Zugang" ? "−" : "+"}${eur(weg)} im Monat`;
+    }
   };
   zeichne();
   if (neu) setTimeout(() => $("#f-bez")?.focus(), 80);
 }
 // eine Kopie nur mit den Feldern, die zur gewählten Art gehören (wie Version 2.6)
-const POSTEN_FELDER = ["id", "richtung", "bezeichnung", "art", "rhythmus", "tag", "betrag", "fixVariabel", "kostenSparen", "konto", "verursacher", "notiz", "monat", "intervall", "bezugsjahr", "zielkonto", "betragAuto", "verknuepft", "datum", "staffel", "_neu"];
+const POSTEN_FELDER = ["id", "richtung", "bezeichnung", "art", "rhythmus", "tag", "betrag", "fixVariabel", "kostenSparen", "konto", "verursacher", "notiz", "monat", "intervall", "bezugsjahr", "zielkonto", "betragAuto", "verknuepft", "datum", "staffel", "ende", "_neu"];
 // Staffel aus dem Textfeld: „01.01.2028 860,00“ je Zeile; leer = keine; null = Eingabe fehlerhaft
 function staffelLesen(text) {
   const zeilen = String(text || "").split(/\n/).map((z) => z.trim()).filter(Boolean);
@@ -888,6 +924,7 @@ function bereinigen(v) {
   if (v.richtung === "Zugang") { p.fixVariabel = "-"; p.kostenSparen = "-"; }
   if (v.verknuepft) p.verknuepft = v.verknuepft;
   if (v.rhythmus === "monatlich" && v.richtung !== "Übertrag" && Array.isArray(v.staffel) && v.staffel.length) p.staffel = v.staffel; else delete p.staffel;
+  if (hatEnde(v)) p.ende = v.ende;
   return p;
 }
 

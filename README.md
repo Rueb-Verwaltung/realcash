@@ -94,6 +94,10 @@ Knopf **Konten abrufen** beim Kontostand (Kalender). Weg: App → eigene Brücke
 
 Beim Kontoauszug-Abgleich prüft Real Cash die Buchungen „Nicht im Plan“ zusätzlich gegen vorerfasste (farbig markierte) Zeilen der verknüpften Excel-Register: gleicher Betrag, Datum ±10 Tage. Treffer stehen unter „Im Excel-Register vorerfasst“. Erst „Zahlung passt“ entfernt die Markierung in Excel; die Real-Cash-Datendatei bleibt unberührt.
 
+## Enddatum eines Postens (C242)
+
+Monatliche und jährliche Posten können `ende: "JJJJ-MM-TT"` haben (Posten bearbeiten → „Endet am“). Zahlungen nach diesem Tag entfallen im Plan, im Kalender und in der Rücklage; ab dem Folgetag zählt der Posten auch nicht mehr in „Real Cash“. Der Auftrag `vertragsende` (aus Büro › Verträge) öffnet den passenden Posten mit Enddatum. Gespeichert wird erst nach Bestätigung.
+
 ## Staffelmiete und Mieteingang (C74)
 
 Monatliche Posten können eine **Staffel** haben (Posten bearbeiten → „Staffel“, je Zeile `01.01.2028 860,00`). Der Plan rechnet ab dem Datum mit dem neuen Betrag; davor gilt der Grundbetrag.

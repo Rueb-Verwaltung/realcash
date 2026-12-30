@@ -33,9 +33,25 @@ const datumText = (d) => d.toLocaleDateString("de-DE", { day: "2-digit", month: 
 
 /* ---------- Berechnungen (entsprechen der Excel-Logik) ---------- */
 function intervall(p) { return p.rhythmus === "jährlich" ? Math.max(1, p.intervall || 1) : 1; }
-// Durchschnittlicher Monatsbetrag eines Postens (wie Spalte "Monatsbetrag")
-function monatswert(p, d = S.daten) {
-  if (p.richtung === "Übertrag") return uebertragBetrag(p, d);
+// Enddatum (C242): p.ende = "JJJJ-MM-TT", optional – Zahlungen nach diesem Tag gibt es nicht mehr, z. B. nach einer Kündigung
+const hatEnde = (p) => p.rhythmus !== "einmalig" && /^\d{4}-\d{2}-\d{2}$/.test(p.ende || "");
+const beendet = (p, datum = heute()) => hatEnde(p) && isoDatum(datum) > p.ende;
+// Letzte Zahlung bis zum Enddatum; null = es kommt keine mehr zustande
+function letzteZahlung(p) {
+  const [j, m] = p.ende.split("-").map(Number), jr = p.rhythmus === "jährlich";
+  for (let n = 0; n <= (jr ? intervall(p) : 1); n++) {
+    const jahr = jr ? j - n : j, monat = jr ? p.monat || 1 : m - n;
+    if (jr && intervall(p) > 1 && p.bezugsjahr && (jahr - p.bezugsjahr) % intervall(p) !== 0) continue;
+    const erster = new Date(jahr, monat - 1, 1);
+    const t = new Date(erster.getFullYear(), erster.getMonth(), Math.min(p.tag || 1, tageImMonat(erster.getFullYear(), erster.getMonth() + 1)));
+    if (isoDatum(t) <= p.ende) return t;
+  }
+  return null;
+}
+// Durchschnittlicher Monatsbetrag eines Postens (wie Spalte "Monatsbetrag"); beendete Posten zählen nicht mehr
+function monatswert(p, d = S.daten, datum = heute()) {
+  if (beendet(p, datum)) return 0;
+  if (p.richtung === "Übertrag") return uebertragBetrag(p, d, datum);
   if (p.rhythmus === "einmalig") return 0;
   return p.rhythmus === "jährlich" ? p.betrag / 12 / intervall(p) : staffelBetrag(p, heute());
 }
@@ -51,12 +67,12 @@ function staffelBetrag(p, datum) {
 const einmalDatum = (p) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(p.datum || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 const jahreswert = (p, d) => monatswert(p, d) * 12;
 // Übertrag mit "automatisch": Summe aller Abgänge des Zielkontos (wie C24-Formel in Excel)
-function uebertragBetrag(p, d = S.daten) {
+function uebertragBetrag(p, d = S.daten, datum = heute()) {
   if (!p.betragAuto) return p.betrag || 0;
-  return d.posten.filter((q) => q.richtung === "Abgang" && q.konto === p.zielkonto).reduce((s, q) => s + monatswert(q, d), 0);
+  return d.posten.filter((q) => q.richtung === "Abgang" && q.konto === p.zielkonto).reduce((s, q) => s + monatswert(q, d, datum), 0);
 }
 // Betrag pro Zahlung (für Kalender)
-function zahlbetrag(p, d = S.daten) { return p.richtung === "Übertrag" && p.rhythmus !== "einmalig" ? uebertragBetrag(p, d) : p.betrag; }
+function zahlbetrag(p, d = S.daten, datum = heute()) { return p.richtung === "Übertrag" && p.rhythmus !== "einmalig" ? uebertragBetrag(p, d, datum) : p.betrag; }
 
 function uebersicht(d = S.daten) {
   const sum = (f) => d.posten.filter(f).reduce((s, p) => s + monatswert(p, d), 0);
@@ -83,7 +99,6 @@ function buchungen(jahr, d = S.daten) {
   const out = [];
   const add = (datum, p, konto, betrag) => { if (betrag) out.push({ datum, p, konto, betrag }); };
   for (const p of d.posten) {
-    const wert = zahlbetrag(p, d);
     const termine = [];
     if (p.rhythmus === "einmalig") {
       const t = einmalDatum(p);
@@ -97,7 +112,8 @@ function buchungen(jahr, d = S.daten) {
       for (let m = 1; m <= 12; m++) termine.push(new Date(jahr, m - 1, Math.min(p.tag || 1, tageImMonat(jahr, m))));
     }
     for (const t of termine) {
-      const w = p.staffel ? staffelBetrag(p, t) : wert;
+      if (beendet(p, t)) continue;
+      const wert = zahlbetrag(p, d, t), w = p.staffel ? staffelBetrag(p, t) : wert;
       if (p.richtung === "Zugang") add(t, p, p.konto, w);
       else if (p.richtung === "Abgang") add(t, p, p.konto, -w);
       else if (p.richtung === "Übertrag") { add(t, p, p.konto, -wert); add(t, p, p.zielkonto, wert); }
@@ -196,8 +212,11 @@ function kalenderRoh(konto, jahr, d = S.daten) {
   const c = cacheFuer(_rohCache, d), key = konto + "|" + jahr;
   if (c.has(key)) return c.get(key);
   const b = buchungen(jahr, d).filter((x) => x.konto === konto);
-  const zufuehrung = d.posten.filter((p) => p.richtung === "Abgang" && p.rhythmus === "jährlich" && p.konto === konto)
-    .reduce((s, p) => s + p.betrag / intervall(p) / 12, 0);
+  // Monatsanteil der Rücklage; für beendete Posten nur bis zur letzten Zahlung (C242)
+  const jahresPosten = d.posten.filter((p) => p.richtung === "Abgang" && p.rhythmus === "jährlich" && p.konto === konto)
+    .map((p) => ({ anteil: p.betrag / intervall(p) / 12, bis: hatEnde(p) ? letzteZahlung(p) || new Date(0) : null }));
+  const zufuehrungAm = (t) => jahresPosten.reduce((s, x) => s + (x.bis && x.bis < t ? 0 : x.anteil), 0);
+  const zufuehrung = zufuehrungAm(new Date(Math.max(heute(), new Date(jahr, 0, 1))));
   const tage = [];
   let saldo = 0, min = 0, minTag = null, i = 0, monat = 0, monatMin = 0, topf = 0, topfMin = 0;
   for (let t = new Date(jahr, 0, 1); t.getFullYear() === jahr; t.setDate(t.getDate() + 1)) {
@@ -211,7 +230,7 @@ function kalenderRoh(konto, jahr, d = S.daten) {
     tag.saldoRoh = saldo;
     monat += tag.posten.filter((x) => !istJahresZahlung(x)).reduce((s, x) => s + x.betrag, 0);
     tag.monatRoh = monat;
-    tag.zufuehrung = tag.datum.getDate() === 1 ? zufuehrung : 0;
+    tag.zufuehrung = tag.datum.getDate() === 1 ? zufuehrungAm(tag.datum) : 0;
     tag.jahresZahlung = tag.posten.filter(istJahresZahlung).reduce((s, x) => s - x.betrag, 0);
     topf += tag.zufuehrung - tag.jahresZahlung;
     tag.topfRoh = topf;
@@ -321,7 +340,7 @@ function empfehlungen(d = S.daten) {
   }
 
   // 3) Kosten, die nur alle paar Jahre anfallen, aber jährlich voll eingeplant sind
-  const mehr = d.posten.filter((p) => istAb(p) && p.rhythmus === "jährlich" && intervall(p) === 1 && p.betrag > 0 && hat(p, RE_MEHRJAHR));
+  const mehr = d.posten.filter((p) => istAb(p) && p.rhythmus === "jährlich" && intervall(p) === 1 && monatswert(p, d) > 0 && hat(p, RE_MEHRJAHR));
   if (mehr.length) {
     const n = (p) => { const m = `${p.bezeichnung} ${p.notiz || ""}`.match(RE_MEHRJAHR); return ZAHLWORT[m[1].toLowerCase()] || Number(m[1]); };
     const ersparnis = mehr.reduce((s, p) => s + p.betrag / 12 - p.betrag / 12 / n(p), 0);
@@ -344,7 +363,7 @@ function empfehlungen(d = S.daten) {
   }
 
   // 5) Abos & Mitgliedschaften
-  const abos = d.posten.filter((p) => istAb(p) && p.betrag > 0 && hat(p, RE_ABO));
+  const abos = d.posten.filter((p) => istAb(p) && monatswert(p, d) > 0 && hat(p, RE_ABO));
   if (abos.length >= 2) {
     const sum = abos.reduce((s, p) => s + monatswert(p, d), 0);
     add({ id: "abos", stufe: "info", titel: `Abos & Mitgliedschaften: ${eur0(sum * 12)} im Jahr`,

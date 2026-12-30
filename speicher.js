@@ -176,7 +176,7 @@ const SPEICHER = {
     } catch { return null; }
   },
   // Einmal am Tag vor dem ersten Speichern: geladenen Stand als Sicherung daneben ablegen.
-  // Gibt es die Datei des Tages schon, bleibt sie unverändert. Fehler blockieren das Speichern nicht.
+  // Gibt es die Datei des Tages schon, bleibt sie unverändert. Fehler blockieren das Speichern nicht, werden aber gemeldet (TAGESSICHERUNG in nachholen.js, C245).
   async sichern(tok) {
     const tag = isoDatum(heute());
     if (!S.geladen || LS.get("sicherung", "") === tag) return;
@@ -186,8 +186,10 @@ const SPEICHER = {
       const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}:/content?@microsoft.graph.conflictBehavior=fail`, {
         method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: S.geladen,
       });
-      if (res.ok || res.status === 409) LS.set("sicherung", tag);
-    } catch {}
+      if (!res.ok && res.status !== 409) throw new Error("OneDrive-Fehler (" + res.status + ")");
+      LS.set("sicherung", tag);
+      window.TAGESSICHERUNG?.da("Real Cash");
+    } catch (e) { window.TAGESSICHERUNG?.fehlt("Real Cash", e); }
   },
   async schreiben(neu, nurWennUnveraendert = true) {
     if (DEMO) { LS.set("demo", neu); S.daten = neu; return; }
@@ -205,6 +207,7 @@ const SPEICHER = {
     const m = await res.json();
     S.etag = m.eTag; S.daten = neu; S.geladen = JSON.stringify(neu, null, 1);
     LS.set("cache", { daten: neu, zeit: Date.now() });
+    window.TAGESSICHERUNG?.gespeichert("Real Cash");
     if (typeof VERBUND !== "undefined") VERBUND.bald();
   },
 };

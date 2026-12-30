@@ -179,7 +179,8 @@ const SPEICHER = {
   // Gibt es die Datei des Tages schon, bleibt sie unverändert. Fehler blockieren das Speichern nicht, werden aber gemeldet (TAGESSICHERUNG in nachholen.js, C245).
   async sichern(tok) {
     const tag = isoDatum(heute());
-    if (!S.geladen || LS.get("sicherung", "") === tag) return;
+    if (LS.get("sicherung", "") === tag) { window.TAGESSICHERUNG?.da("Real Cash"); return; }   // auch wenn ein anderes Fenster gesichert hat
+    if (!S.geladen) return;
     const ordner = dateipfad().split("/").slice(0, -1);
     const pfad = [...ordner, `realcash-daten-sicherung-${tag}.json`].map(encodeURIComponent).join("/");
     try {

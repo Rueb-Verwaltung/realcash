@@ -617,15 +617,24 @@ function objektRechnung(imm, d = S.daten) {
 }
 
 /* ---------- Private Darlehen (C257, Ansicht in darlehen.js) ---------- */
-const zahlAus = (b) => { const n = typeof b === "number" ? b : zahl(String(b ?? "")); return Number.isFinite(n) ? n : 0; };
+// Alte Beträge aus Familie sind freier Text („5000 Euro“, „20.000,-“): die erste Zahl gilt; ohne Zahl null („unlesbar“), nie still 0
+function betragLesen(b) {
+  const n = zahl(typeof b === "number" ? b : String(b ?? "").replace(/−/g, "-"));
+  if (Number.isFinite(n)) return n;
+  const m = String(b).replace(/−/g, "-").replace(/\s/g, "").match(/-?\d[\d.]*(?:,\d+)?/), z = m ? zahl(m[0].replace(/\.$/, "")) : NaN;
+  return Number.isFinite(z) ? z : null;
+}
+const zahlAus = (b) => betragLesen(b) ?? 0;
 // Buchungen, die noch nur in der Familie-Datei stehen
 function privatOffen(d = S.daten) {
   const da = new Set([...(d.darlehen || []).map((x) => x.id), ...(d.einstellungen?.darlehenAusFamilie || [])]);
   return (S.familieDarlehen?.liste || []).filter((x) => !da.has(x.id));
 }
 const privatListe = (d = S.daten) => [...(d.darlehen || []), ...privatOffen(d)];
-function privatUebernehmen(d) {
-  const neu = privatOffen(d);
+// Ohne „nur“ alle offenen Buchungen, sonst nur diese eine. Eine einzelne Änderung kopiert nie fremde Buchungen mit:
+// Offline würden die Kopien sonst Änderungen des anderen Geräts überschreiben und dort Gelöschtes zurückholen.
+function privatUebernehmen(d, nur = null) {
+  const neu = privatOffen(d).filter((x) => nur == null || x.id === nur);
   d.darlehen = [...(d.darlehen || []), ...neu.map((x) => ({ ...x }))];
   if (neu.length) d.einstellungen.darlehenAusFamilie = [...(d.einstellungen.darlehenAusFamilie || []), ...neu.map((x) => x.id)];
 }
@@ -640,7 +649,11 @@ function privatSummen(d = S.daten) {
   const gruppen = [...g.values()];
   for (const e of gruppen) { e.saldo = Math.round(e.saldo * 100) / 100; e.buchungen.sort((a, b) => String(b.datum || "").localeCompare(String(a.datum || ""))); }
   const summe = (r) => gruppen.filter((e) => e.richtung === r).reduce((s, e) => s + e.saldo, 0);
-  return { gruppen, schuld: summe("geliehen"), forderung: summe("verliehen") };
+  // „luecke“: Text, wenn die Summe unvollständig ist. Nie still zu wenig Schulden zeigen.
+  const unlesbar = privatListe(d).filter((x) => betragLesen(x.betrag) == null).length;
+  const fehlt = !DEMO && !d.einstellungen?.darlehenVollstaendig && (!S.familieDarlehen || S.familieDarlehen.fehler);
+  const luecke = fehlt ? "Die privaten Darlehen aus Familie sind gerade nicht lesbar." : unlesbar ? `Bei ${unlesbar} privaten ${unlesbar === 1 ? "Buchung" : "Buchungen"} ist der Betrag nicht lesbar.` : "";
+  return { gruppen, schuld: summe("geliehen"), forderung: summe("verliehen"), luecke };
 }
 
 function vermoegenSumme(d = S.daten) {
@@ -651,8 +664,8 @@ function vermoegenSumme(d = S.daten) {
     if (v.typ === "bauspar") { const b = bausparProjektion(v, d); if (b.Gheute == null) fehlt++; else bauspar += b.Gheute; sparen += b.rate; }
     if (v.typ === "depot") { const p = depotProjektion(v, d); if (p.Wheute == null) fehlt++; else depots += p.Wheute; sparen += p.rate; }
   }
-  const { schuld: privatSchuld, forderung: privatForderung } = privatSummen(d);
-  return { immo, bauspar, depots, schulden, privatSchuld, privatForderung, netto: immo + bauspar + depots + privatForderung - schulden - privatSchuld, aufbau: tilgung + sparen, tilgung, sparen, fehlt };
+  const { schuld: privatSchuld, forderung: privatForderung, luecke } = privatSummen(d);
+  return { immo, bauspar, depots, schulden, privatSchuld, privatForderung, luecke, netto: immo + bauspar + depots + privatForderung - schulden - privatSchuld, aufbau: tilgung + sparen, tilgung, sparen, fehlt };
 }
 
 /* ---------- Aus Posten erkennen ---------- */

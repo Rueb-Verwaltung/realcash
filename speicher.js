@@ -120,10 +120,10 @@ async function familieDarlehenLesen() {
       if (!res.ok) throw new Error("OneDrive meldet " + res.status);
       const j = await res.json();
       liste = (Array.isArray(j?.darlehen) ? j.darlehen : []).map((x) => ({ id: String(x.id || ["fam", x.richtung, x.person, x.datum, x.betrag].join("-")),
-        richtung: x.richtung === "verliehen" ? "verliehen" : "geliehen", person: String(x.person || ""), datum: String(x.datum || ""), betrag: zahlAus(x.betrag), bemerkung: String(x.bemerkung || "") }));
+        richtung: x.richtung === "verliehen" ? "verliehen" : "geliehen", person: String(x.person || ""), datum: String(x.datum || ""), betrag: betragLesen(x.betrag) ?? String(x.betrag), bemerkung: String(x.bemerkung || "") }));
     }
     LS.set("familieDarlehen", liste);
-    return { liste };
+    return { liste, frisch: true };
   } catch (e) {
     console.warn("Familie-Darlehen", e);
     const alt = LS.get("familieDarlehen", null);

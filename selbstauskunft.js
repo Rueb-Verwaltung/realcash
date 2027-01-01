@@ -109,6 +109,11 @@ function saRechnung(d = S.daten) {
   if (!sa.guthaben.length) fehlt.push("Bank- und Sparguthaben");
   immo.forEach((x) => { if (x.v.wert == null) fehlt.push(`Wert ${x.v.name}`); });
   depots.forEach((x) => { if (x.p.Wheute == null) fehlt.push(`Wert ${x.v.name}`); });
+  if (privat.luecke) fehlt.push(privat.luecke.replace(/\.$/, ""));
+  // Früher stand ein Privatdarlehen hier von Hand; jetzt zählt es schon über Finanzen › Darlehen
+  const doppelt = (l, gruppen) => l.filter((x) => gruppen.length && (/privat|darlehen/i.test(x.text || "") || gruppen.some((g) => String(x.text || "").toLowerCase().includes(g.person.toLowerCase()))));
+  for (const x of [...doppelt(sa.sonstSchulden, privat.gruppen.filter((g) => g.richtung === "geliehen")), ...doppelt(sa.sonstVermoegen, privat.gruppen.filter((g) => g.richtung === "verliehen"))])
+    fehlt.push(`„${x.text}“ unter Weitere prüfen: Private Darlehen sind schon enthalten, sonst zählt es doppelt`);
   const tilgung = [...immo.flatMap((x) => x.kredite), ...kredOhne].reduce((s, x) => s + (x.k.tilgJetzt || 0), 0);
   return { sa, personen, tilgung, kindergeld, mieten, weitereEin, kat, summe, immo, bauspar, depots, kredOhne, privat, aktiva, passiva,
     aktivaSumme: sum(aktiva), passivaSumme: sum(passiva), einnahmen, ausgaben, fehlt };

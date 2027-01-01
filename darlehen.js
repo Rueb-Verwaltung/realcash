@@ -1,8 +1,8 @@
 /* Finanzen – Darlehen (C257).
    Ein Bereich für alle Darlehen: Kredite der Banken (Einträge „kredit“ unter Vermögen, hier nur anders gruppiert)
    und private Darlehen (Feld „darlehen“ der Datendatei, Buchungen je Person; Auszahlung plus, Rückzahlung oder Erlass minus).
-   Die privaten Buchungen standen bis C256 in der Familie-Datei. Sie wird nur gelesen; übernommen wird per Knopf oder mit der
-   ersten Änderung hier. „einstellungen.darlehenAusFamilie“ merkt die übernommenen Kennungen, damit nichts doppelt zählt
+   Die privaten Buchungen standen bis C256 in der Familie-Datei. Sie wird nur gelesen; übernommen wird per Knopf,
+   eine einzelne Buchung auch mit ihrer ersten Änderung. „einstellungen.darlehenAusFamilie“ merkt die übernommenen Kennungen, damit nichts doppelt zählt
    und hier Gelöschtes nicht zurückkommt. Gerechnet wird in kern.js (privatSummen). */
 "use strict";
 
@@ -18,7 +18,6 @@ function viewDarlehen() {
   const bankSchuld = summe(bank, "Rheute"), gesamt = bankSchuld + privat.schuld, fehlt = bank.filter((x) => x.k.Rheute == null).length;
   const gruppen = [...vListe(d).filter((v) => v.typ === "immobilie").map((o) => [o.name, bank.filter((x) => x.v.objekt === o.id)]),
     ["Ohne Objekt", bank.filter((x) => !(x.v.objekt && vFind(x.v.objekt, d)))]].filter(([, l]) => l.length);
-  const familieFehlt = S.familieDarlehen?.fehler && !(d.einstellungen.darlehenAusFamilie || []).length;
   const kopf = `<section class="karte">
     <span class="pegel-label">Restschuld heute</span>
     <div class="pegel-wert num">${eur0(gesamt)}</div>
@@ -29,7 +28,7 @@ function viewDarlehen() {
       ${Math.abs(privat.forderung) >= 0.005 ? `<span>Privat verliehen (Forderung)</span><b>${eur0(privat.forderung)}</b>` : ""}
     </div>
     ${fehlt ? `<p class="hinweis"><span class="wert-fehlt">Bei ${fehlt} ${fehlt === 1 ? "Kredit" : "Krediten"} fehlt die Restschuld.</span> Bis dahin ist die Summe zu niedrig.</p>` : ""}
-    ${familieFehlt ? `<p class="hinweis"><span class="wert-fehlt">Die privaten Darlehen aus Familie waren nicht lesbar.</span> Sie fehlen in der Summe. Bitte später neu laden.</p>` : ""}
+    ${privat.luecke ? `<p class="hinweis"><span class="wert-fehlt">${esc(privat.luecke)}</span> Die Summe ist unvollständig.</p>` : ""}
   </section>`;
   const uebernahme = offen.length ? `<section class="karte"><h2>Aus Familie übernehmen</h2>
     <p class="hinweis" style="margin-top:0">${offen.length} private ${offen.length === 1 ? "Buchung steht" : "Buchungen stehen"} noch in der Familie-Datei. ${offen.length === 1 ? "Sie ist" : "Sie sind"} hier schon mitgerechnet. Nach dem Übernehmen pflegt ihr sie nur noch hier.</p>
@@ -81,7 +80,8 @@ function privatFormular(alt) {
     const neu = { ...x, richtung, person, datum: String(fd.get("datum") || ""), betrag: weniger ? -betrag : betrag, bemerkung: String(fd.get("bemerkung") || "").trim() };
     $("#dlg").close();
     await aendern((d) => {
-      privatUebernehmen(d);
+      privatUebernehmen(d, neu.id);
+      d.darlehen ||= [];
       const i = d.darlehen.findIndex((y) => y.id === neu.id);
       if (i >= 0) d.darlehen[i] = neu; else d.darlehen.push(neu);
     }, alt ? "Gespeichert" : "Angelegt");
@@ -89,11 +89,17 @@ function privatFormular(alt) {
   $("[data-pd-loeschen]", f)?.addEventListener("click", async () => {
     if (!(await frage("Buchung löschen?", `„${x.bemerkung || pdText(richtung, x.person)}“ über ${eur(zahlAus(x.betrag))} wird entfernt.`, { ja: "Löschen", gefahr: true }))) return;
     $("#dlg").close();
-    await aendern((d) => { privatUebernehmen(d); d.darlehen = d.darlehen.filter((y) => y.id !== x.id); }, "Gelöscht");
+    await aendern((d) => { privatUebernehmen(d, x.id); d.darlehen = (d.darlehen || []).filter((y) => y.id !== x.id); }, "Gelöscht");
   });
 }
 
 function bindeDarlehen(main) {
   klick(main, "[data-pd]", (el) => { const x = privatListe().find((y) => y.id === el.dataset.pd); if (x) privatFormular(x); });
-  klick(main, "[data-pd-uebernehmen]", async (el) => { el.disabled = true; await aendern((d) => privatUebernehmen(d), "Übernommen"); el.disabled = false; });
+  klick(main, "[data-pd-uebernehmen]", async (el) => {
+    el.disabled = true;
+    await familieDarlehenFrisch(false);   // immer den frischen Stand übernehmen, nicht den von heute Morgen
+    if (S.familieDarlehen?.frisch) await aendern((d) => { privatUebernehmen(d); d.einstellungen.darlehenVollstaendig = true; }, "Übernommen");
+    else status("Die Familie-Datei ist gerade nicht lesbar. Bitte mit Netz noch einmal tippen.", true);
+    el.disabled = false;
+  });
 }

@@ -62,6 +62,7 @@ const VERBUND = {
   async excelSchreiben() {
     const monat = this.iso(heute()).slice(0, 7);
     if (LS.get("excelMonat", "") === monat) return false;
+    if (privatSummen().luecke) return false;   // lieber beim nächsten Start als einen Monat lang ohne private Darlehen
     const ordner = dateipfad().split("/").slice(0, -1);
     await this.put([...ordner, "Export", "Real Cash aktuell.xlsx"].join("/"), await excelErzeugen(), XLSX_TYP);
     LS.set("excelMonat", monat);

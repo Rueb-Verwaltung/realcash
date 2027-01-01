@@ -552,7 +552,7 @@ function hochgerechnet(v) {
 const wertKlasse = (v, fehlt) => (fehlt ? "wert-fehlt" : herkunft(v) === "schaetzung" ? "wert-schaetzung" : "");
 function viewVermoegen() {
   const d = S.daten, liste = vListe(d);
-  if (!liste.length) {
+  if (!liste.length && !privatSummen(d).gruppen.length) {
     const v = vorschlaegeAusPosten(d);
     const zahlTyp = (t) => v.neu.filter((x) => x.typ === t).length;
     return { plus: "Vermögenswert anlegen", html: `<section class="karte">
@@ -582,6 +582,7 @@ function viewVermoegen() {
     </div>
     ${s.geschaetzt ? `<p class="hinweis"><span class="herkunft schaetzung">geschätzt</span> ${s.geschaetzt} ${s.geschaetzt === 1 ? "Wert ist" : "Werte sind"} geschätzt. Bei Gelegenheit durch einen belegten Wert ersetzen.</p>` : ""}
     ${s.fehlt ? `<p class="hinweis"><span class="wert-fehlt">${s.fehlt} Angaben fehlen.</span> Bis dahin sind die Summen unvollständig.</p>` : ""}
+    ${s.luecke ? `<p class="hinweis"><span class="wert-fehlt">${esc(s.luecke)}</span> Das Nettovermögen ist unvollständig.</p>` : ""}
   </section>
   ${imms.map((imm) => immobilieKarte(imm, d)).join("")}
   ${ohne.length ? `<section class="karte"><h2>Ohne Objekt</h2><ul class="liste">${ohne.map((v) => vZeile(v, d)).join("")}</ul></section>` : ""}
@@ -594,7 +595,7 @@ function immobilieKarte(imm, d) {
   const fehlt = r.wert == null;
   const vermietet = imm.nutzung === "vermietet";
   return `<section class="karte">
-    <button class="objekt-kopf" data-v-edit="${imm.id}">
+    <button class="objekt-kopf" data-v-edit="${esc(imm.id)}">
       <span class="v-icon">${ic("immobilie")}</span>
       <span style="flex:1;min-width:0"><b style="display:block">${esc(imm.name)}</b><span class="zeile-sub"><span>${vermietet ? "vermietet" : "selbst genutzt"}</span>${herkunftChip(imm)}</span></span>
       <span class="num ${wertKlasse(imm, fehlt)}" style="font-weight:600">${fehlt ? "Wert fehlt" : eur0(r.wert)}</span>
@@ -644,7 +645,7 @@ function vZeile(v, d) {
     sub = p.rate ? `Sparrate ${eur0(p.rate)} im Monat` : "";
   }
   const hoch = !fehlt ? hochgerechnet(v) : "";
-  return `<li><button class="zeile" data-v-edit="${v.id}">
+  return `<li><button class="zeile" data-v-edit="${esc(v.id)}">
     <span class="v-icon">${ic(v.typ)}</span>
     <span class="zeile-haupt"><span class="zeile-titel" style="display:block">${esc(anzeige)}</span>
       <span class="zeile-sub"><span>${esc(sub) || VTYP[v.typ].name}</span>${!fehlt ? herkunftChip(v) : ""}${hoch ? `<span class="herkunft hoch">${hoch}</span>` : ""}</span></span>
@@ -1172,11 +1173,11 @@ function zeigeKeineDatei() {
   });
 }
 // Familie-Darlehen nachladen: erst der letzte Stand, damit das Nettovermögen nicht springt
-async function familieDarlehenFrisch() {
-  const vorher = JSON.stringify(S.familieDarlehen), f = await familieDarlehenLesen();
+async function familieDarlehenFrisch(zeichnen = true) {
+  const stand = (x) => JSON.stringify([x?.liste, x?.fehler]), vorher = stand(S.familieDarlehen), f = await familieDarlehenLesen();
   if (!f) return;
   S.familieDarlehen = f;
-  if (JSON.stringify(f) !== vorher && S.daten && !blattOffen()) render();
+  if (zeichnen && stand(f) !== vorher && S.daten && !blattOffen()) render();
 }
 async function start() {
   if (!DEMO && !S.familieDarlehen) { const l = LS.get("familieDarlehen", null); if (l) S.familieDarlehen = { liste: l }; }
@@ -1193,9 +1194,9 @@ async function start() {
     render();
     standAktuell();
     auftragAusfuehren();
-    if (typeof VERBUND !== "undefined") VERBUND.start();
+    // Erst die privaten Darlehen, dann die Monats-Excel: Sonst fehlten sie dort bis zum nächsten Monat
+    (DEMO ? Promise.resolve() : familieDarlehenFrisch().catch((e) => console.warn("Familie-Darlehen", e))).then(() => { if (typeof VERBUND !== "undefined") VERBUND.start(); });
     if (!DEMO && typeof fintsTaeglich === "function") setTimeout(fintsTaeglich, 800);
-    if (!DEMO) familieDarlehenFrisch();
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
     else if (e instanceof KeineDatei) zeigeKeineDatei();
@@ -1267,6 +1268,7 @@ async function auffrischen(erzwingen = false) {
   try {
     await SPEICHER.laden();
     S.geladenUm = Date.now(); standAktuell();
+    familieDarlehenFrisch();
     if (!neuerTag && JSON.stringify(S.daten) === vorher) return; // nichts Neues: aufgeklappte Karten und Scrollstand bleiben
     render(); status("Aktualisiert");
   } catch (e) { if (e instanceof NichtAngemeldet) zeigeLogin(); else if (neuerTag) render(); }

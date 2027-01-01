@@ -38,7 +38,7 @@ Kein Haushaltsbuch (was wurde ausgegeben), sondern ein tagesgenauer Kontenkalend
 
 ## Brand Commitments
 
-- Name „Real Cash“.
+- Name „Finanzen“ (seit C257, vorher „Real Cash“).
 - Logo bleibt unverändert (`icons/logo.png`, App-Icons in `icons/`).
 - Sprache: Deutsch, Du-/Ihr-Ansprache, sachlich.
 

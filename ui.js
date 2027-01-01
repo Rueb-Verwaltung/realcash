@@ -585,7 +585,7 @@ function viewVermoegen() {
   </section>
   ${imms.map((imm) => immobilieKarte(imm, d)).join("")}
   ${ohne.length ? `<section class="karte"><h2>Ohne Objekt</h2><ul class="liste">${ohne.map((v) => vZeile(v, d)).join("")}</ul></section>` : ""}
-  ${s.schulden || s.privatSchuld || s.privatForderung ? `<a class="mehr-knopf" href="#darlehen">Alle Darlehen ansehen</a>` : ""}
+  ${s.schulden || s.privatSchuld || s.privatForderung ? `<button type="button" class="mehr-knopf" data-zu-darlehen>Alle Darlehen ansehen</button>` : ""}
   ${vorschlag.neu.length ? `<button class="mehr-knopf" data-v-erkennen>${vorschlag.neu.length} weitere aus Posten erkennen</button>` : ""}
   <p class="hinweis" style="margin:12px 4px">Restschulden und Guthaben werden ab dem Stand-Datum mit Rate und Zins fortgeschrieben („hochgerechnet“), Depots ohne Kursentwicklung.</p>` };
 }
@@ -1057,6 +1057,7 @@ function bindeInhalt(main, b) {
     });
   }
   if (b === "darlehen") bindeDarlehen(main);
+  klick(main, "[data-zu-darlehen]", () => { location.hash = "#darlehen"; });
   if (b === "vermoegen" || b === "darlehen") {
     klick(main, "[data-v-edit]", (el) => vFormular(vFind(el.dataset.vEdit)));
     klick(main, "[data-register]", (el) => registerZeigen(vFind(el.dataset.register)));

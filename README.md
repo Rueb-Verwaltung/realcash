@@ -1,4 +1,6 @@
-# Real Cash
+# Finanzen (bis 01/2027 „Real Cash“)
+
+Die App heißt seit C257 „Finanzen“. Unverändert „Real Cash“ heißen Adresse (`/realcash/`), Ordner, Dateien und die Rechengröße (frei verfügbarer Betrag im Monat).
 
 Haushaltsplanung als Web-App für das Handy, abgeleitet aus der Excel „Real Cash“.
 
@@ -103,3 +105,6 @@ Monatliche und jährliche Posten können `ende: "JJJJ-MM-TT"` haben (Posten bear
 Monatliche Posten können eine **Staffel** haben (Posten bearbeiten → „Staffel“, je Zeile `01.01.2028 860,00`). Der Plan rechnet ab dem Datum mit dem neuen Betrag; davor gilt der Grundbetrag.
 
 Beim Kontoauszug-Abgleich prüft Real Cash Mieteingänge („Miete“/„Pacht“ im Namen) gegen diesen Soll-Betrag. Nur wenn sie fehlen oder zu niedrig sind, erscheint auf der Startseite „Miete prüfen: …“. Geht die Miete später ein, verschwindet der Hinweis beim nächsten Abgleich. Der Hinweis wird nur auf diesem Gerät gemerkt; einen Brief an den Mieter schreibt die App nicht.
+
+## Darlehen (C257)
+Bereich `#darlehen` (`darlehen.js`): alle Kredite (Einträge `typ: "kredit"` unter `vermoegen`, nur anders gruppiert) und private Darlehen. Private Buchungen stehen im Feld `darlehen` der Datendatei (`id, richtung geliehen/verliehen, person, datum, betrag` mit Vorzeichen, `bemerkung`) und zählen im Nettovermögen, im Excel-Blatt „Vermögen“ und in der Selbstauskunft mit. Die alten Buchungen in `familie-daten.json` werden nur gelesen und per „Übernehmen“ oder mit der ersten Änderung kopiert; `einstellungen.darlehenAusFamilie` merkt ihre Kennungen gegen Doppelzählung.

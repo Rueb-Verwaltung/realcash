@@ -71,7 +71,7 @@ function geheimAbfragen(titel, { label, hinweis = "", ok = "Weiter" }) {
 async function pinFuer(z) {
   if (FINTS_PIN.has(z.id)) return FINTS_PIN.get(z.id);
   const pin = await geheimAbfragen(`PIN ${z.name}`, { label: `PIN für ${z.login}`,
-    hinweis: "Die PIN bleibt nur, solange Real Cash offen ist, und wird nirgends gespeichert. Sie geht verschlüsselt über eure Brücke an die Bank." });
+    hinweis: "Die PIN bleibt nur, solange Finanzen offen ist, und wird nirgends gespeichert. Sie geht verschlüsselt über eure Brücke an die Bank." });
   if (!pin) return null;
   FINTS_PIN.set(z.id, pin);
   return pin;
@@ -165,7 +165,7 @@ function zuordnungDialog(z, konten, d = S.daten) {
       ...vListe(d).filter((v) => v.typ === "kredit" || v.typ === "bauspar").map((v) => ["v:" + v.id, (v.typ === "kredit" ? "Kredit: " : "Bauspar: ") + v.name])];
     const art = { CheckingAccount: "Girokonto", SavingsAccount: "Sparkonto", LoanMortgageAccount: "Darlehen", HomeSavingsContract: "Bausparvertrag", CreditCardAccount: "Kreditkarte", SecuritiesAccount: "Depot", FixedDepositAccount: "Festgeld" };
     blattOeffnen(blattHtml(`Konten bei ${esc(z.name)}`, `
-      <p class="hinweis" style="margin-top:0">Wohin gehört jedes Konto in Real Cash? Kredite und Bausparverträge liefern nur einen Vorschlag für Restschuld bzw. Guthaben.</p>
+      <p class="hinweis" style="margin-top:0">Wohin gehört jedes Konto in Finanzen? Kredite und Bausparverträge liefern nur einen Vorschlag für Restschuld bzw. Guthaben.</p>
       <div class="feldgruppe">${konten.map((a, i) => {
         const s = kontoSchluessel(a), w = s in alt ? alt[s] : zuordnungVorschlag(a, d);
         const titel = `${art[a.accountType] || "Konto"} ${a.product ? "· " + a.product : ""}`;
@@ -276,7 +276,7 @@ function abrufZeigen(alle) {
     if (e.k.ziel.startsWith("v:")) {
       const p = vertragVorschlag(e); if (!p) return "";
       return `<li><div class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(p.v.name)}</span>
-        <span class="zeile-sub"><span>Bank ${tag(e.datum)}: ${eur(p.bank)}</span>${p.rc != null ? `<span>Real Cash: ${eur(p.rc)}</span>` : ""}</span></span>
+        <span class="zeile-sub"><span>Bank ${tag(e.datum)}: ${eur(p.bank)}</span>${p.rc != null ? `<span>Finanzen: ${eur(p.rc)}</span>` : ""}</span></span>
         <button type="button" class="knopf-klein primaer" data-fv="${i}">Übernehmen</button></div></li>`;
     }
     return `<li><div class="zeile"><span class="zeile-haupt"><span class="zeile-titel">${esc(kurzKonto(titel))}</span>
@@ -291,7 +291,7 @@ function abrufZeigen(alle) {
   $$("[data-fv]", dlg).forEach((b) => b.addEventListener("click", async () => {
     const e = alle[+b.dataset.fv], p = vertragVorschlag(e); if (!p) return;
     const was = p.feld === "restschuld" ? "Restschuld" : "Guthaben";
-    if (!(await frage(`${was} übernehmen?`, `${p.v.name}: ${was} ${eur(p.bank)}, Stand ${tag(e.datum)}. Real Cash rechnet ab diesem Stand weiter.`, { ja: "Übernehmen" }))) return;
+    if (!(await frage(`${was} übernehmen?`, `${p.v.name}: ${was} ${eur(p.bank)}, Stand ${tag(e.datum)}. Die App rechnet ab diesem Stand weiter.`, { ja: "Übernehmen" }))) return;
     await aendern((x) => { const v = (x.vermoegen || []).find((y) => y.id === p.v.id); if (v) { v[p.feld] = p.bank; v.stichtag = isoDatum(new Date(e.datum)); } }, was + " übernommen");
   }));
 }
@@ -325,7 +325,7 @@ function fintsVerwalten() {
   klick(dlg, "[data-fneu]", () => { if (sichern()) zugangHinzufuegen(); });
   klick(dlg, "[data-fab]", () => { if (sichern()) { dlg.close(); fintsAbrufen(); } });
   $$("[data-fzw]", dlg).forEach((b) => b.addEventListener("click", async () => {
-    if (!(await frage("Bankzugang entfernen?", "Entfernt nur die Verbindung auf diesem Gerät. In Real Cash und bei der Bank ändert sich nichts.", { ja: "Entfernen", gefahr: true }))) return;
+    if (!(await frage("Bankzugang entfernen?", "Entfernt nur die Verbindung auf diesem Gerät. In Finanzen und bei der Bank ändert sich nichts.", { ja: "Entfernen", gefahr: true }))) return;
     const x = fintsLesen(); x.zugaenge = x.zugaenge.filter((z) => z.id !== b.dataset.fzw); fintsSchreiben(x); FINTS_PIN.delete(b.dataset.fzw); fintsVerwalten();
   }));
   $$("[data-fzz]", dlg).forEach((b) => b.addEventListener("click", async () => {

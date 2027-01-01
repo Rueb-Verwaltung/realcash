@@ -117,6 +117,8 @@ function vermoegenBlatt(d, { T, N, F }) {
   const reihe = [];
   for (const i of imms) reihe.push(i, ...liste.filter((v) => v.typ !== "immobilie" && v.objekt === i.id));
   reihe.push(...liste.filter((v) => !reihe.includes(v)));
+  const privat = privatSummen(d);
+  reihe.push(...privat.gruppen.map((g) => ({ typ: "privat", name: `${g.richtung === "verliehen" ? "Verliehen an" : "Geliehen von"} ${g.person}`, g })));
 
   const START = 13, ende = START + reihe.length - 1;
   const bereich = (sp) => `$${sp}$${START}:$${sp}$${ende}`;
@@ -124,9 +126,10 @@ function vermoegenBlatt(d, { T, N, F }) {
   zeile(5, [T("A5", FETT, "Bausparguthaben"), F("B5", EURO, `SUMIF(${bereich("A")},"Bausparvertrag",${bereich("D")})`)]);
   zeile(6, [T("A6", FETT, "Depots & Konten"), F("B6", EURO, `SUMIF(${bereich("A")},"Depot / Konto",${bereich("D")})`)]);
   zeile(7, [T("A7", FETT, "Restschulden"), F("B7", EURO, `-SUM(${bereich("E")})`)]);
-  zeile(8, [T("A8", FETT, "Nettovermögen"), F("B8", EURO_FETT, "SUM(B4:B7)")]);
+  zeile(8, [T("A8", FETT, "Nettovermögen"), F("B8", EURO_FETT, privat.forderung ? "SUM(B4:B7)+B10" : "SUM(B4:B7)")]);
   zeile(9, [T("A9", FETT, "Vermögensaufbau / Monat"), F("B9", EURO, `SUM(${bereich("K")})+SUMIF(${bereich("A")},"Bausparvertrag",${bereich("I")})+SUMIF(${bereich("A")},"Depot / Konto",${bereich("I")})`),
     T("C9", HINWEIS, "Tilgung + Spar- und Bausparraten")]);
+  if (privat.forderung) zeile(10, [T("A10", FETT, "Privat verliehen"), F("B10", EURO, `SUMIF(${bereich("A")},"Privat-Darlehen",${bereich("D")})`)]);
   const kopf = ["Typ", "Bezeichnung", "Objekt", "Wert / Guthaben heute", "Restschuld heute", "Stand vom", "Zins % p. a.", "Zinsbindung bis",
     "Rate / Sparrate mtl.", "davon Zins mtl.", "davon Tilgung mtl.", "Restschuld Ende Zinsbindung", "Bausparsumme", "Notiz"];
   const SP = "ABCDEFGHIJKLMN";
@@ -134,8 +137,9 @@ function vermoegenBlatt(d, { T, N, F }) {
   reihe.forEach((v, n) => {
     const r = START + n, z = [];
     const obj = v.objekt && vFind(v.objekt, d);
-    z.push(T(`A${r}`, 0, VTYP[v.typ].name), T(`B${r}`, 0, v.name), T(`C${r}`, 0, obj ? obj.name : ""));
-    if (v.typ === "immobilie") {
+    z.push(T(`A${r}`, 0, v.g ? "Privat-Darlehen" : VTYP[v.typ].name), T(`B${r}`, 0, v.name), T(`C${r}`, 0, obj ? obj.name : ""));
+    if (v.g) z.push(N(`${v.g.richtung === "verliehen" ? "D" : "E"}${r}`, EURO, v.g.saldo));
+    else if (v.typ === "immobilie") {
       if (v.wert != null) z.push(N(`D${r}`, EURO, v.wert));
       z.push(T(`F${r}`, 0, deDatum(v.wertDatum)));
     } else if (v.typ === "kredit") {

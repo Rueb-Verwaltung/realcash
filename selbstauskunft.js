@@ -85,16 +85,19 @@ function saRechnung(d = S.daten) {
   const depots = vl.filter((v) => v.typ === "depot").map((v) => ({ v, p: depotProjektion(v, d) }));
   const kredOhne = vl.filter((v) => v.typ === "kredit" && !immIds.has(v.objekt)).map((v) => ({ v, k: kreditProjektion(v, d) }));
   const n = (x) => Number(x) || 0;
+  const privat = privatSummen(d);   // C257: private Darlehen gehören in die Auskunft
   const aktiva = {
     immobilien: immo.reduce((s, x) => s + n(x.v.wert), 0),
     bauspar: bauspar.reduce((s, x) => s + n(x.b.Gheute), 0),
     depots: depots.reduce((s, x) => s + n(x.p.Wheute), 0),
     guthaben: sa.guthaben.reduce((s, x) => s + n(x.betrag), 0),
+    privat: privat.forderung,
     sonst: sa.sonstVermoegen.reduce((s, x) => s + n(x.betrag), 0),
   };
   const passiva = {
     immo: immo.reduce((s, x) => s + x.kredite.reduce((t, k) => t + n(k.k.Rheute ?? k.v.restschuld), 0), 0),
     raten: kredOhne.reduce((s, x) => s + n(x.k.Rheute ?? x.v.restschuld), 0),
+    privat: privat.schuld,
     sonst: sa.sonstSchulden.reduce((s, x) => s + n(x.betrag), 0),
   };
   const sum = (o) => Object.values(o).reduce((s, x) => s + x, 0);
@@ -107,7 +110,7 @@ function saRechnung(d = S.daten) {
   immo.forEach((x) => { if (x.v.wert == null) fehlt.push(`Wert ${x.v.name}`); });
   depots.forEach((x) => { if (x.p.Wheute == null) fehlt.push(`Wert ${x.v.name}`); });
   const tilgung = [...immo.flatMap((x) => x.kredite), ...kredOhne].reduce((s, x) => s + (x.k.tilgJetzt || 0), 0);
-  return { sa, personen, tilgung, kindergeld, mieten, weitereEin, kat, summe, immo, bauspar, depots, kredOhne, aktiva, passiva,
+  return { sa, personen, tilgung, kindergeld, mieten, weitereEin, kat, summe, immo, bauspar, depots, kredOhne, privat, aktiva, passiva,
     aktivaSumme: sum(aktiva), passivaSumme: sum(passiva), einnahmen, ausgaben, fehlt };
 }
 
@@ -145,7 +148,7 @@ function saFormular() {
       <div class="gruppen-titel">Weiteres Vermögen</div>
       ${liste("sonstVermoegen", sa.sonstVermoegen, "Vermögenswert", "z. B. Auto, Rückkaufswert LV")}
       <div class="gruppen-titel">Weitere Verbindlichkeiten</div>
-      ${liste("sonstSchulden", sa.sonstSchulden, "Verbindlichkeit", "z. B. Leasing, Privatdarlehen")}
+      ${liste("sonstSchulden", sa.sonstSchulden, "Verbindlichkeit", "z. B. Leasing")}
       <p class="vorschau">Leere Zeilen werden ignoriert. Nach dem Sichern erscheint jeweils eine neue leere Zeile.</p>
       <div class="gruppen-titel">Unterschrift</div>
       <div class="feldgruppe">${feld("s", ["ort", "Ort für Ort, Datum"], sa.ort ?? sa.adresse.ort)}</div>
@@ -318,6 +321,7 @@ ${r.immo.length ? r.immo.map((x) => `
   ${r.bauspar.map((x) => `<tr><td>Bausparvertrag</td><td>${esc(x.v.name)}${x.v.bausparsumme ? ` · Summe ${eur0(x.v.bausparsumme)}` : ""}</td><td class="b">${eur(x.b.rate)}</td><td class="b${x.v.schaetzung ? " sz" : ""}">${e2(x.b.Gheute)}</td></tr>`).join("")}
   ${r.depots.map((x) => `<tr><td>Wertpapiere</td><td>${esc(x.v.name)}</td><td class="b">${eur(x.p.rate)}</td><td class="b${x.v.schaetzung ? " sz" : ""}">${e2(x.p.Wheute)}</td></tr>`).join("")}
   ${sa.guthaben.map((g) => `<tr><td>Bank-/Sparguthaben</td><td>${esc(g.text)}${sa.guthabenStand ? ` · Stand ${dt(sa.guthabenStand)}` : ""}</td><td></td><td class="b">${e2(g.betrag)}</td></tr>`).join("")}
+  ${r.privat.gruppen.filter((g) => g.richtung === "verliehen" && g.saldo).map((g) => `<tr><td>Forderung privat</td><td>verliehen an ${esc(g.person)}</td><td></td><td class="b">${e2(g.saldo)}</td></tr>`).join("")}
   ${sa.sonstVermoegen.map((g) => `<tr><td>Weiteres Vermögen</td><td>${esc(g.text)}</td><td></td><td class="b">${e2(g.betrag)}</td></tr>`).join("")}
   <tr class="summe"><td colspan="3">Summe Vermögen</td><td class="b">${eur(r.aktivaSumme)}</td></tr>
 </table>
@@ -327,6 +331,7 @@ ${r.immo.length ? r.immo.map((x) => `
   <tr><th>Art</th><th>Bezeichnung</th><th class="r">Rate/M</th><th class="r">Restschuld</th></tr>
   ${r.immo.flatMap((x) => x.kredite.map((y) => `<tr><td>Immobiliendarlehen</td><td>${esc(y.v.name)}</td><td class="b">${eur(y.k.rate)}</td><td class="b${y.v.schaetzung ? " sz" : ""}">${e2(y.k.Rheute ?? y.v.restschuld)}</td></tr>`)).join("")}
   ${r.kredOhne.map((y) => `<tr><td>Ratenkredit</td><td>${esc(y.v.name)}</td><td class="b">${eur(y.k.rate)}</td><td class="b${y.v.schaetzung ? " sz" : ""}">${e2(y.k.Rheute ?? y.v.restschuld)}</td></tr>`).join("")}
+  ${r.privat.gruppen.filter((g) => g.richtung === "geliehen" && g.saldo).map((g) => `<tr><td>Privatdarlehen</td><td>von ${esc(g.person)}</td><td></td><td class="b">${e2(g.saldo)}</td></tr>`).join("")}
   ${sa.sonstSchulden.map((g) => `<tr><td>Weitere</td><td>${esc(g.text)}</td><td></td><td class="b">${e2(g.betrag)}</td></tr>`).join("")}
   <tr class="summe"><td colspan="3">Summe Verbindlichkeiten</td><td class="b">${eur(r.passivaSumme)}</td></tr>
   <tr class="summe"><td colspan="3">Vermögen abzüglich Verbindlichkeiten</td><td class="b">${eur(r.aktivaSumme - r.passivaSumme)}</td></tr>

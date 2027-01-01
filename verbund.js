@@ -40,7 +40,7 @@ const VERBUND = {
     // Mindestbestand und Kontostand laut Plan je Tag für den Hauptkalender (C193, zusätzliches Feld)
     let kontoTage;
     try { kontoTage = this.tageswerte(d); } catch (err) { console.warn("Tageswerte", err); }
-    return { format: "rueb-cockpit", version: 1, modul: "realcash", name: "Real Cash", link: "https://rueb-verwaltung.github.io/realcash/",
+    return { format: "rueb-cockpit", version: 1, modul: "realcash", name: "Finanzen", link: "https://rueb-verwaltung.github.io/realcash/",
       stand: new Date().toISOString(), tage: this.tage, eintraege: e, kennzahlen, kontoTage };
   },
   // Hauptkonto ab heute: werte[n] = [mindestens, Kontostand laut Plan, davon Monatsausgaben,

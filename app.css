@@ -288,7 +288,7 @@ input.suche { flex: 1.4; }
 .datum-wahl input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
 .datum-wahl svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; flex: none; }
 .nav {
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--flaeche); border-top: 1px solid var(--linie);
   padding: 4px 4px calc(4px + var(--unten));
 }
@@ -399,3 +399,7 @@ select.feld-klein { text-align-last: left; padding-right: 30px; background-posit
 .abgleich-block .zeile-haupt { flex: 1; min-width: 0; }
 
 .ab-reg-knopf { display: flex; justify-content: flex-end; padding: 0 0 10px; }
+
+/* Sechs Bereiche (C257): auf schmalen Handys etwas kleinere Schrift */
+@media (max-width: 400px) { .nav a { font-size: 12px; } }
+@media (max-width: 345px) { .nav a { font-size: 11px; letter-spacing: -.01em; } }

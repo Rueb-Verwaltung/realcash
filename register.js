@@ -125,7 +125,7 @@ async function registerVerknuepfen(imm) {
     <div class="feld"><label for="rg-q">Excel-Datei suchen</label><input id="rg-q" type="search" value="${esc(imm.name)}" placeholder="Name oder Adresse"></div>
     <ul class="liste" id="rg-vorschlag"></ul>
     <ul class="liste" id="rg-treffer"></ul>
-    <p class="hinweis">Real Cash liest die Tabelle und trägt nur nach eurer Bestätigung eine Zeile ein.</p>`,
+    <p class="hinweis">Finanzen liest die Tabelle und trägt nur nach eurer Bestätigung eine Zeile ein.</p>`,
     `<button type="button" class="knopf" data-zu>Abbrechen</button><button type="submit" class="knopf primaer">Suchen</button>`, "rgform"));
   $("#rgform").addEventListener("submit", (e) => { e.preventDefault(); suchen(); });
   suchen();

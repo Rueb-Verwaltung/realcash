@@ -1,6 +1,6 @@
 {
-  "name": "Real Cash",
-  "short_name": "Real Cash",
+  "name": "Finanzen",
+  "short_name": "Finanzen",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

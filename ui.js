@@ -1,4 +1,4 @@
-/* Real Cash – Oberfläche.
+/* Finanzen (früher Real Cash) – Oberfläche.
    Fünf Bereiche (Heute · Plan · Kalender · Vermögen · Mehr), alles Bedienbare unten.
    Rechnen: kern.js · Speichern: speicher.js · Excel: export.js */
 "use strict";
@@ -27,13 +27,14 @@ const ICON = {
   gut: "M5 12.5l4.5 4.5L19 7.5",
   immobilie: "M3.5 11 12 4.5l8.5 6.5M5.5 9.5V20h13V9.5M10 20v-5h4v5",
   kredit: "M4 6h16v12H4zM4 10h16M7.5 14.5h4",
+  darlehen: "M17.5 7.2a6.3 6.3 0 1 0 0 9.6M4.5 10.5h8.5M4.5 13.5h8.5",
   bauspar: "M12 4c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5",
   depot: "M4 19.5h16M5 15l4-4 3 3 7-7M15 7h4v4",
 };
 const ic = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 
 /* ---------- Bereiche und Navigation ---------- */
-const BEREICHE = [["heute", "Heute"], ["plan", "Plan"], ["kalender", "Kalender"], ["vermoegen", "Vermögen"], ["mehr", "Mehr"]];
+const BEREICHE = [["heute", "Heute"], ["plan", "Plan"], ["kalender", "Kalender"], ["vermoegen", "Vermögen"], ["darlehen", "Darlehen"], ["mehr", "Mehr"]];
 const ALTE_ADRESSEN = { uebersicht: "heute", posten: "plan", einstellungen: "mehr", auswertung: "heute" };
 function aktuellerBereich() {
   const h = location.hash.slice(1);
@@ -42,7 +43,7 @@ function aktuellerBereich() {
 }
 // Auf Janas Gerät (Person auf der Startseite) keine Einträge, die Datei oder Speicherort ersetzen
 const nurNutzen = () => { try { return JSON.parse(localStorage.getItem("rb.person") || '""') === "Jana"; } catch { return false; } };
-const VIEWS = { heute: viewHeute, plan: viewPlan, kalender: viewKalender, vermoegen: viewVermoegen, mehr: viewMehr };
+const VIEWS = { heute: viewHeute, plan: viewPlan, kalender: viewKalender, vermoegen: viewVermoegen, darlehen: viewDarlehen, mehr: viewMehr };
 
 function render(nurInhalt = false) {
   if (!S.daten) return;
@@ -221,7 +222,7 @@ function viewHeute() {
   </section>` : ""}` : "";
 
   if (!d.posten.length) return { plus: "Neuen Posten anlegen", html: `<section class="karte">
-    <h2>Willkommen bei Real Cash</h2>
+    <h2>Willkommen bei Finanzen</h2>
     <p class="leise" style="margin:0">Tragt eure regelmäßigen Einnahmen und Ausgaben als Posten ein: Gehalt, Miete, Versicherungen, auch jährliche Zahlungen. Dann zeigt diese Seite, wie viel heute mindestens auf dem Konto sein muss.</p>
     <button class="knopf primaer" data-neu-posten>Ersten Posten anlegen</button>
   </section>` };
@@ -549,15 +550,6 @@ function hochgerechnet(v) {
   return st && ratenSeit(st, heute()) > 0 && rateVon(v.id) > 0 ? `hochgerechnet ab ${monatJahr(st)}` : "";
 }
 const wertKlasse = (v, fehlt) => (fehlt ? "wert-fehlt" : herkunft(v) === "schaetzung" ? "wert-schaetzung" : "");
-// C26: privates Darlehen aus Familie, nur lesend – kein eigener Eintrag in Real Cash, nicht in der Summe
-function familieDarlehenKarte() {
-  const f = S.familieDarlehen;
-  if (!f || !f.darlehen.length) return "";
-  const zeilen = f.darlehen.map((x) => `<span>${x.richtung === "verliehen" ? "Verliehen an" : "Geliehen von"} ${esc(x.person)}</span><b>${x.richtung === "verliehen" ? "" : "−"}${eur0(x.saldo)}</b>`).join("");
-  return `<section class="karte"><h2>Privat-Darlehen <span class="herkunft">aus Familie</span></h2>
-    <div class="bilanz num">${zeilen}</div>
-    <p class="hinweis">Nur Anzeige aus der App Familie${f.stand ? ` (Stand ${esc(new Date(f.stand).toLocaleDateString("de-DE"))})` : ""}. Nicht im Nettovermögen enthalten; ändern in Familie › Verträge.</p></section>`;
-}
 function viewVermoegen() {
   const d = S.daten, liste = vListe(d);
   if (!liste.length) {
@@ -585,13 +577,15 @@ function viewVermoegen() {
       ${s.bauspar ? `<span>Bausparguthaben</span><b>${eur0(s.bauspar)}</b>` : ""}
       ${s.depots ? `<span>Depots & Konten</span><b>${eur0(s.depots)}</b>` : ""}
       ${s.schulden ? `<span>Restschulden</span><b>−${eur0(s.schulden)}</b>` : ""}
+      ${Math.abs(s.privatSchuld) >= 0.005 ? `<span>Privat geliehen</span><b>${eur0(-s.privatSchuld)}</b>` : ""}
+      ${Math.abs(s.privatForderung) >= 0.005 ? `<span>Privat verliehen</span><b>${eur0(s.privatForderung)}</b>` : ""}
     </div>
     ${s.geschaetzt ? `<p class="hinweis"><span class="herkunft schaetzung">geschätzt</span> ${s.geschaetzt} ${s.geschaetzt === 1 ? "Wert ist" : "Werte sind"} geschätzt. Bei Gelegenheit durch einen belegten Wert ersetzen.</p>` : ""}
     ${s.fehlt ? `<p class="hinweis"><span class="wert-fehlt">${s.fehlt} Angaben fehlen.</span> Bis dahin sind die Summen unvollständig.</p>` : ""}
   </section>
   ${imms.map((imm) => immobilieKarte(imm, d)).join("")}
   ${ohne.length ? `<section class="karte"><h2>Ohne Objekt</h2><ul class="liste">${ohne.map((v) => vZeile(v, d)).join("")}</ul></section>` : ""}
-  ${familieDarlehenKarte()}
+  ${s.schulden || s.privatSchuld || s.privatForderung ? `<a class="mehr-knopf" href="#darlehen">Alle Darlehen ansehen</a>` : ""}
   ${vorschlag.neu.length ? `<button class="mehr-knopf" data-v-erkennen>${vorschlag.neu.length} weitere aus Posten erkennen</button>` : ""}
   <p class="hinweis" style="margin:12px 4px">Restschulden und Guthaben werden ab dem Stand-Datum mit Rate und Zins fortgeschrieben („hochgerechnet“), Depots ohne Kursentwicklung.</p>` };
 }
@@ -686,7 +680,7 @@ function viewMehr() {
     ${DEMO ? eintrag("data-demo-reset", "Beispieldaten zurücksetzen", "", "", "gefahr") : eintrag("data-abmelden", "Abmelden", "", "", "gefahr")}
     <input type="file" accept="application/json,.json" id="m-datei" hidden>
   </section>
-  <p class="fuss">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."}<br>Real Cash ${VERSION}</p>` };
+  <p class="fuss">${DEMO ? "Demo-Modus: Daten liegen nur in diesem Browser." : "Daten liegen ausschließlich in eurem OneDrive."}<br>Finanzen ${VERSION}</p>` };
 }
 function planungBlatt() {
   const d = S.daten, konto = hauptkonto(d);
@@ -695,7 +689,7 @@ function planungBlatt() {
       <div class="feld"><label for="e-konto">Hauptkonto</label><select id="e-konto" name="konto">${d.listen.konten.map((k) => `<option value="${esc(k)}" ${k === konto ? "selected" : ""}>${esc(kurzKonto(k))}</option>`).join("")}</select></div>
       <div class="feld"><label for="e-ziel">Rücklagen-Ziel</label><input id="e-ziel" name="ziel" inputmode="decimal" placeholder="0 €" value="${zahlFeld(d.einstellungen.ruecklagenZiel || "")}"></div>
     </div>
-    <p class="vorschau">Den Bestand am Jahresanfang berechnet Real Cash selbst, jahresübergreifend, sodass das Konto nie unter 0 € fällt.</p>`, LEISTE_SICHERN, "pform"));
+    <p class="vorschau">Den Bestand am Jahresanfang berechnet die App selbst, jahresübergreifend, sodass das Konto nie unter 0 € fällt.</p>`, LEISTE_SICHERN, "pform"));
   $("#pform").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, ziel = zahl(f.ziel.value), hk = f.konto.value;
@@ -1062,7 +1056,8 @@ function bindeInhalt(main, b) {
       await aendern((x) => { const a = { ...(x.einstellungen.istStand || {}) }; delete a[konto]; x.einstellungen.istStand = a; }, "Entfernt");
     });
   }
-  if (b === "vermoegen") {
+  if (b === "darlehen") bindeDarlehen(main);
+  if (b === "vermoegen" || b === "darlehen") {
     klick(main, "[data-v-edit]", (el) => vFormular(vFind(el.dataset.vEdit)));
     klick(main, "[data-register]", (el) => registerZeigen(vFind(el.dataset.register)));
     klick(main, "[data-v-neu]", () => vTypWaehlen());
@@ -1138,7 +1133,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", design);
 /* ---------- Start ---------- */
 function leereAnsicht(html) {
   $("#werkzeug").hidden = true; $("#plus").hidden = true; $(".nav").hidden = !S.daten; masse();
-  if (!S.daten) $("#titel").textContent = "Real Cash";
+  if (!S.daten) $("#titel").textContent = "Finanzen";
   $("#inhalt").innerHTML = html;
 }
 function zeigeLogin(text) {
@@ -1175,7 +1170,15 @@ function zeigeKeineDatei() {
     catch (err) { fehler(err); }
   });
 }
+// Familie-Darlehen nachladen: erst der letzte Stand, damit das Nettovermögen nicht springt
+async function familieDarlehenFrisch() {
+  const vorher = JSON.stringify(S.familieDarlehen), f = await familieDarlehenLesen();
+  if (!f) return;
+  S.familieDarlehen = f;
+  if (JSON.stringify(f) !== vorher && S.daten && !blattOffen()) render();
+}
 async function start() {
+  if (!DEMO && !S.familieDarlehen) { const l = LS.get("familieDarlehen", null); if (l) S.familieDarlehen = { liste: l }; }
   standZeigen(DEMO ? "Demo · Beispieldaten" : "Laden …");
   try {
     if (!DEMO) await AUTH.rueckkehr();
@@ -1191,7 +1194,7 @@ async function start() {
     auftragAusfuehren();
     if (typeof VERBUND !== "undefined") VERBUND.start();
     if (!DEMO && typeof fintsTaeglich === "function") setTimeout(fintsTaeglich, 800);
-    if (!DEMO) familieDarlehenLesen().then((f) => { S.familieDarlehen = f; if (f && f.darlehen.length && !blattOffen()) render(); }).catch((e) => console.warn("Familie-Darlehen", e));
+    if (!DEMO) familieDarlehenFrisch();
   } catch (e) {
     if (e instanceof NichtAngemeldet) zeigeLogin();
     else if (e instanceof KeineDatei) zeigeKeineDatei();
@@ -1241,7 +1244,7 @@ window.addEventListener("hashchange", () => {
   main.addEventListener("touchcancel", () => { aktiv = false; }, { passive: true });
 })();
 
-$("#plus").addEventListener("click", () => { if (S.daten) (aktuellerBereich() === "vermoegen" ? vTypWaehlen() : formular(null)); });
+$("#plus").addEventListener("click", () => { if (S.daten) ({ vermoegen: vTypWaehlen, darlehen: darlehenWaehlen }[aktuellerBereich()] || (() => formular(null)))(); });
 {
   const b = ALTE_ADRESSEN[location.hash.slice(1)];
   if (!location.hash || b) history.replaceState(null, "", "#" + (b || "heute"));
@@ -1281,4 +1284,4 @@ if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
 start();
 
 // für Tests
-window.__rc = { S, uebersicht, kalender, mindestbestand, pegel, empfehlungen, vermoegenSumme };
+window.__rc = { S, uebersicht, kalender, mindestbestand, pegel, empfehlungen, vermoegenSumme, privatSummen };

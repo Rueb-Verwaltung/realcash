@@ -616,6 +616,33 @@ function objektRechnung(imm, d = S.daten) {
   };
 }
 
+/* ---------- Private Darlehen (C257, Ansicht in darlehen.js) ---------- */
+const zahlAus = (b) => { const n = typeof b === "number" ? b : zahl(String(b ?? "")); return Number.isFinite(n) ? n : 0; };
+// Buchungen, die noch nur in der Familie-Datei stehen
+function privatOffen(d = S.daten) {
+  const da = new Set([...(d.darlehen || []).map((x) => x.id), ...(d.einstellungen?.darlehenAusFamilie || [])]);
+  return (S.familieDarlehen?.liste || []).filter((x) => !da.has(x.id));
+}
+const privatListe = (d = S.daten) => [...(d.darlehen || []), ...privatOffen(d)];
+function privatUebernehmen(d) {
+  const neu = privatOffen(d);
+  d.darlehen = [...(d.darlehen || []), ...neu.map((x) => ({ ...x }))];
+  if (neu.length) d.einstellungen.darlehenAusFamilie = [...(d.einstellungen.darlehenAusFamilie || []), ...neu.map((x) => x.id)];
+}
+// Je Richtung und Person: Saldo und Buchungen, neueste zuerst
+function privatSummen(d = S.daten) {
+  const g = new Map();
+  for (const x of privatListe(d)) {
+    const richtung = x.richtung === "verliehen" ? "verliehen" : "geliehen", person = String(x.person || "").trim() || "?", k = richtung + "|" + person;
+    if (!g.has(k)) g.set(k, { richtung, person, saldo: 0, buchungen: [] });
+    const e = g.get(k); e.saldo += zahlAus(x.betrag); e.buchungen.push(x);
+  }
+  const gruppen = [...g.values()];
+  for (const e of gruppen) { e.saldo = Math.round(e.saldo * 100) / 100; e.buchungen.sort((a, b) => String(b.datum || "").localeCompare(String(a.datum || ""))); }
+  const summe = (r) => gruppen.filter((e) => e.richtung === r).reduce((s, e) => s + e.saldo, 0);
+  return { gruppen, schuld: summe("geliehen"), forderung: summe("verliehen") };
+}
+
 function vermoegenSumme(d = S.daten) {
   let immo = 0, bauspar = 0, depots = 0, schulden = 0, tilgung = 0, sparen = 0, fehlt = 0;
   for (const v of vListe(d)) {
@@ -624,7 +651,8 @@ function vermoegenSumme(d = S.daten) {
     if (v.typ === "bauspar") { const b = bausparProjektion(v, d); if (b.Gheute == null) fehlt++; else bauspar += b.Gheute; sparen += b.rate; }
     if (v.typ === "depot") { const p = depotProjektion(v, d); if (p.Wheute == null) fehlt++; else depots += p.Wheute; sparen += p.rate; }
   }
-  return { immo, bauspar, depots, schulden, netto: immo + bauspar + depots - schulden, aufbau: tilgung + sparen, tilgung, sparen, fehlt };
+  const { schuld: privatSchuld, forderung: privatForderung } = privatSummen(d);
+  return { immo, bauspar, depots, schulden, privatSchuld, privatForderung, netto: immo + bauspar + depots + privatForderung - schulden - privatSchuld, aufbau: tilgung + sparen, tilgung, sparen, fehlt };
 }
 
 /* ---------- Aus Posten erkennen ---------- */

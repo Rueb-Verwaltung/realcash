@@ -1,6 +1,6 @@
 /* Datenerhalt: DATENFORMAT (Feld „schema“) zählt nur hoch, wenn sich der Aufbau ändert; eine ältere App überschreibt keine neuere Datei. */
 const DATENFORMAT = 2;  // 2: Rhythmus „einmalig“ mit Datum (C42)
-/* Real Cash – Anmeldung und Speicher.
+/* Finanzen (früher Real Cash) – Anmeldung und Speicher.
    Datenhaltung: eine JSON-Datei im eigenen OneDrive (Microsoft Graph), nichts anderswo.
    Ohne clientId in config.js läuft die App im Demo-Modus (Beispieldaten, nur in diesem Browser).
    Übernommen aus Version 2.6; neu ist die tägliche Sicherung vor dem ersten Speichern. */
@@ -90,7 +90,7 @@ const AUTH = {
     try { return (await this.tokenAnfragen({ grant_type: "refresh_token", refresh_token: t.refresh })).access; }
     catch (e) { if (NACHHOLEN.istNetzfehler(e)) throw e; LS.del("token"); return null; }  // ohne Netz angemeldet bleiben
   },
-  abmelden() { LS.del("token"); LS.del("cache"); LS.del("konto"); location.hash = "#uebersicht"; location.reload(); },
+  abmelden() { LS.del("token"); LS.del("cache"); LS.del("konto"); LS.del("familieDarlehen"); location.hash = "#uebersicht"; location.reload(); },
 };
 
 // Robuste Anmeldung für alle Module (anmeldung-teilen.js, C136); ohne den Baustein gilt der Code oben
@@ -105,18 +105,30 @@ class NichtAngemeldet extends Error {}
 class KeineDatei extends Error {}
 class Konflikt extends Error {}
 
-// C26: Darlehen aus Familie nur lesen („Rüb Cockpit/familie.json“, nach Umzug Startseite/…). Real Cash legt dafür nichts an und schreibt nichts.
+// Private Darlehen aus der Familie-Datei nur lesen (C257). Geschrieben wird dort nichts, übernommen wird in die eigene Datei (darlehen.js).
+// Ohne Netz gilt der letzte gelesene Stand; ist gar nichts da, sagt „fehler“, dass die Summe unvollständig ist.
 async function familieDarlehenLesen() {
-  const tok = await AUTH.token();
-  if (!tok) return null;
-  const pfad = op("Rüb Cockpit/familie.json").split("/").map(encodeURIComponent).join("/");
-  const meta = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}?select=id,@microsoft.graph.downloadUrl`, { headers: { Authorization: "Bearer " + tok } });
-  if (!meta.ok) return null;
-  const res = await window.RB_LADEN.datei(await meta.json());
-  if (!res.ok) return null;
-  const j = await res.json();
-  const l = j && j.kennzahlen && Array.isArray(j.kennzahlen.darlehen) ? j.kennzahlen.darlehen : [];
-  return { stand: j.stand || "", darlehen: l.filter((x) => x && typeof x.saldo === "number") };
+  try {
+    const tok = await AUTH.token();
+    if (!tok) return null;
+    const pfad = op("Familie App/familie-daten.json").split("/").map(encodeURIComponent).join("/");
+    const meta = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${pfad}?select=id,@microsoft.graph.downloadUrl`, { headers: { Authorization: "Bearer " + tok } });
+    let liste = [];
+    if (meta.status !== 404) {
+      if (!meta.ok) throw new Error("OneDrive meldet " + meta.status);
+      const res = await window.RB_LADEN.datei(await meta.json());
+      if (!res.ok) throw new Error("OneDrive meldet " + res.status);
+      const j = await res.json();
+      liste = (Array.isArray(j?.darlehen) ? j.darlehen : []).map((x) => ({ id: String(x.id || ["fam", x.richtung, x.person, x.datum, x.betrag].join("-")),
+        richtung: x.richtung === "verliehen" ? "verliehen" : "geliehen", person: String(x.person || ""), datum: String(x.datum || ""), betrag: zahlAus(x.betrag), bemerkung: String(x.bemerkung || "") }));
+    }
+    LS.set("familieDarlehen", liste);
+    return { liste };
+  } catch (e) {
+    console.warn("Familie-Darlehen", e);
+    const alt = LS.get("familieDarlehen", null);
+    return alt ? { liste: alt } : { liste: [], fehler: true };
+  }
 }
 const SPEICHER = {
   async laden() {
@@ -179,7 +191,7 @@ const SPEICHER = {
   // Gibt es die Datei des Tages schon, bleibt sie unverändert. Fehler blockieren das Speichern nicht, werden aber gemeldet (TAGESSICHERUNG in nachholen.js, C245).
   async sichern(tok) {
     const tag = isoDatum(heute());
-    if (LS.get("sicherung", "") === tag) { window.TAGESSICHERUNG?.da("Real Cash"); return; }   // auch wenn ein anderes Fenster gesichert hat
+    if (LS.get("sicherung", "") === tag) { window.TAGESSICHERUNG?.da("Finanzen"); return; }   // auch wenn ein anderes Fenster gesichert hat
     if (!S.geladen) return;
     const ordner = dateipfad().split("/").slice(0, -1);
     const pfad = [...ordner, `realcash-daten-sicherung-${tag}.json`].map(encodeURIComponent).join("/");
@@ -189,15 +201,15 @@ const SPEICHER = {
       });
       if (!res.ok && res.status !== 409) throw new Error("OneDrive-Fehler (" + res.status + ")");
       LS.set("sicherung", tag);
-      window.TAGESSICHERUNG?.da("Real Cash");
-    } catch (e) { window.TAGESSICHERUNG?.fehlt("Real Cash", e); }
+      window.TAGESSICHERUNG?.da("Finanzen");
+    } catch (e) { window.TAGESSICHERUNG?.fehlt("Finanzen", e); }
   },
   async schreiben(neu, nurWennUnveraendert = true) {
     if (DEMO) { LS.set("demo", neu); S.daten = neu; return; }
     if (S.zuNeu) throw new Error("Deine Daten wurden mit einer neueren App-Version gespeichert. Bitte die App neu laden (Seite aktualisieren), dann klappt das Speichern wieder.");
     const tok = await AUTH.token();
     if (!tok) throw new NichtAngemeldet();
-    if (S.geladen) { let alt = null; try { alt = JSON.parse(S.geladen); } catch {} DATENWAECHTER.schuetzen(alt, neu, "Real Cash"); }
+    if (S.geladen) { let alt = null; try { alt = JSON.parse(S.geladen); } catch {} DATENWAECHTER.schuetzen(alt, neu, "Finanzen"); }
     await this.sichern(tok);
     const h = { Authorization: "Bearer " + tok, "Content-Type": "application/json" };
     if (nurWennUnveraendert && S.etag) h["If-Match"] = S.etag;
@@ -208,7 +220,7 @@ const SPEICHER = {
     const m = await res.json();
     S.etag = m.eTag; S.daten = neu; S.geladen = JSON.stringify(neu, null, 1);
     LS.set("cache", { daten: neu, zeit: Date.now() });
-    window.TAGESSICHERUNG?.gespeichert("Real Cash");
+    window.TAGESSICHERUNG?.gespeichert("Finanzen");
     if (typeof VERBUND !== "undefined") VERBUND.bald();
   },
 };
